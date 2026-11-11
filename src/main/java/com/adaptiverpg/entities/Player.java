@@ -1,0 +1,114 @@
+package com.adaptiverpg.entities;
+
+import com.adaptiverpg.combat.Ability;
+import com.adaptiverpg.combat.AbilityCatalog;
+import com.adaptiverpg.inventory.Armor;
+import com.adaptiverpg.inventory.Inventory;
+import com.adaptiverpg.inventory.Potion;
+import com.adaptiverpg.inventory.Weapon;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Playable hero with equipment slots, validated inventory, and special abilities.
+ */
+public final class Player extends Entity {
+
+    private final Inventory inventory = new Inventory();
+    private final List<Ability> abilities = new ArrayList<>();
+    private Weapon equippedWeapon;
+    private Armor equippedArmor;
+    private int level = 1;
+    private int experience = 0;
+    private int gold = 25;
+
+    public Player(String name) {
+        super(name, 100, 50, 14, 6, 12, 0.12);
+        this.abilities.addAll(AbilityCatalog.starterAbilities());
+        this.inventory.addItem(Potion.healthPotion(), 3);
+        this.inventory.addItem(Potion.manaPotion(), 2);
+        equipWeapon(Weapon.basicSword());
+        equipArmor(Armor.ironArmor());
+        fullRestore();
+    }
+
+    public Inventory getInventory() { return inventory; }
+
+    public List<Ability> getAbilities() {
+        return Collections.unmodifiableList(abilities);
+    }
+
+    public Optional<Ability> findAbility(String id) {
+        return abilities.stream().filter(a -> a.getId().equals(id)).findFirst();
+    }
+
+    public Weapon getEquippedWeapon() { return equippedWeapon; }
+    public Armor getEquippedArmor() { return equippedArmor; }
+
+    public void equipWeapon(Weapon weapon) {
+        this.equippedWeapon = Objects.requireNonNull(weapon);
+    }
+
+    public void equipArmor(Armor armor) {
+        this.equippedArmor = Objects.requireNonNull(armor);
+        if (getHp() > getEffectiveMaxHp()) {
+            setHpDirectly(getEffectiveMaxHp());
+        }
+    }
+
+    @Override
+    public int getEffectiveMaxHp() {
+        return getMaxHp() + (equippedArmor != null ? equippedArmor.getMaxHpBonus() : 0);
+    }
+
+    @Override
+    public int getEffectiveAttack() {
+        return getBaseAttack() + (equippedWeapon != null ? equippedWeapon.getAttackBonus() : 0);
+    }
+
+    @Override
+    public int getEffectiveDefense() {
+        return getBaseDefense() + (equippedArmor != null ? equippedArmor.getDefenseBonus() : 0);
+    }
+
+    @Override
+    public double getEffectiveCritChance() {
+        double bonus = equippedWeapon != null ? equippedWeapon.getCritBonus() : 0.0;
+        return Math.min(0.85, getCritChance() + bonus);
+    }
+
+    public void tickAbilityCooldowns() {
+        for (Ability ability : abilities) {
+            ability.tickCooldown();
+        }
+    }
+
+    public void resetAbilityCooldowns() {
+        for (Ability ability : abilities) {
+            ability.resetCooldown();
+        }
+    }
+
+    public int getLevel() { return level; }
+    public int getExperience() { return experience; }
+    public int getGold() { return gold; }
+
+    public void grantRewards(int xp, int goldReward) {
+        this.experience += Math.max(0, xp);
+        this.gold += Math.max(0, goldReward);
+        while (this.experience >= level * 60) {
+            this.experience -= level * 60;
+            this.level++;
+        }
+    }
+
+    public void restoreProgression(int level, int experience, int gold) {
+        this.level = Math.max(1, level);
+        this.experience = Math.max(0, experience);
+        this.gold = Math.max(0, gold);
+    }
+}
