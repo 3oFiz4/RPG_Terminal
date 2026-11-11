@@ -1,0 +1,79 @@
+package com.adaptiverpg.input;
+
+import com.adaptiverpg.renderer.TerminalRenderer;
+import com.googlecode.lanterna.input.KeyStroke;
+import com.googlecode.lanterna.input.KeyType;
+
+import java.io.IOException;
+import java.util.Objects;
+
+/**
+ * Translates Lanterna KeyStrokes into semantic InputActions.
+ */
+public final class InputHandler {
+
+    private final TerminalRenderer renderer;
+
+    public InputHandler(TerminalRenderer renderer) {
+        this.renderer = Objects.requireNonNull(renderer, "TerminalRenderer must not be null");
+    }
+
+    public InputAction readNextAction() throws IOException {
+        KeyStroke key = renderer.readInput();
+        return translate(key);
+    }
+
+    public InputAction pollNextAction() throws IOException {
+        KeyStroke key = renderer.pollInput();
+        return translate(key);
+    }
+
+    public static InputAction translate(KeyStroke key) {
+        if (key == null) {
+            return InputAction.NONE;
+        }
+        KeyType type = key.getKeyType();
+        if (type == KeyType.EOF) {
+            return InputAction.QUIT;
+        }
+        if (type == KeyType.Escape) {
+            return InputAction.CANCEL;
+        }
+        if (type == KeyType.Enter) {
+            return InputAction.CONFIRM;
+        }
+        if (type == KeyType.ArrowUp) {
+            return InputAction.UP;
+        }
+        if (type == KeyType.ArrowDown) {
+            return InputAction.DOWN;
+        }
+        if (type == KeyType.ArrowLeft) {
+            return InputAction.LEFT;
+        }
+        if (type == KeyType.ArrowRight) {
+            return InputAction.RIGHT;
+        }
+        if (type == KeyType.Character && key.getCharacter() != null) {
+            char ch = Character.toLowerCase(key.getCharacter());
+            return switch (ch) {
+                case 'w', 'k' -> InputAction.UP;
+                case 's', 'j' -> InputAction.DOWN;
+                case 'a', 'h' -> InputAction.LEFT;
+                case 'd', 'l' -> InputAction.RIGHT;
+                case '1' -> InputAction.OPTION_1;
+                case '2' -> InputAction.OPTION_2;
+                case '3' -> InputAction.OPTION_3;
+                case '4' -> InputAction.OPTION_4;
+                case '5' -> InputAction.OPTION_5;
+                case 'i' -> InputAction.OPEN_INVENTORY;
+                case 'm' -> InputAction.TOGGLE_RENDER_MODE;
+                case 'f' -> InputAction.TOGGLE_DIFFICULTY_MODE;
+                case 'v' -> InputAction.SAVE_GAME;
+                case 'q' -> InputAction.QUIT;
+                default -> InputAction.NONE;
+            };
+        }
+        return InputAction.NONE;
+    }
+}
