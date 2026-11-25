@@ -66,9 +66,15 @@ public final class InputHandler {
                 case '3' -> InputAction.OPTION_3;
                 case '4' -> InputAction.OPTION_4;
                 case '5' -> InputAction.OPTION_5;
+                case '6' -> InputAction.OPTION_6;
+                case '7' -> InputAction.OPTION_7;
+                case '8' -> InputAction.OPTION_8;
+                case '9' -> InputAction.OPTION_9;
+                case ' ' -> InputAction.TIMED_ACTION;
                 case 'i' -> InputAction.OPEN_INVENTORY;
                 case 'm' -> InputAction.TOGGLE_RENDER_MODE;
                 case 'f' -> InputAction.TOGGLE_DIFFICULTY_MODE;
+                case 'n' -> InputAction.TOGGLE_SOUND;
                 case 'v' -> InputAction.SAVE_GAME;
                 case 'q' -> InputAction.QUIT;
                 default -> InputAction.NONE;

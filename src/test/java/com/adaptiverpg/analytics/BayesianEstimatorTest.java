@@ -115,4 +115,27 @@ class BayesianEstimatorTest {
         Map<FeatureExtractor.Feature, Optional<FeatureExtractor.Level>> features = extractor.extract(slowSteady);
         assertEquals(Optional.of(FeatureExtractor.Level.HIGH), features.get(FeatureExtractor.Feature.DECISION_CONSISTENCY));
     }
+
+    @Test
+    void fastDecisivePlayerScoresHighDecisionPaceAndReachesApollyonTier() {
+        EncounterTelemetry fastMastery = new EncounterTelemetry("orc");
+        for (int i = 0; i < 4; i++) {
+            fastMastery.recordActionableReactionMs(750L + (i * 50L));
+            fastMastery.recordTurn(CombatActionType.ABILITY, 32, 3, true, false, false, true, false, true, true, true, true);
+        }
+        fastMastery.finish(true, false, 0.90, 0.80);
+
+        FeatureExtractor extractor = new FeatureExtractor();
+        Map<FeatureExtractor.Feature, Optional<FeatureExtractor.Level>> features = extractor.extract(fastMastery);
+        assertEquals(Optional.of(FeatureExtractor.Level.HIGH), features.get(FeatureExtractor.Feature.DECISION_PACE));
+
+        assertEquals(DifficultyTier.NOOB, DifficultyTier.fromScalar(0.65));
+        assertEquals(DifficultyTier.AMATEUR, DifficultyTier.fromScalar(0.85));
+        assertEquals(DifficultyTier.SKILLED, DifficultyTier.fromScalar(1.00));
+        assertEquals(DifficultyTier.PRO, DifficultyTier.fromScalar(1.25));
+        assertEquals(DifficultyTier.ADVANCED, DifficultyTier.fromScalar(1.50));
+        assertEquals(DifficultyTier.EXTREME, DifficultyTier.fromScalar(1.75));
+        assertEquals(DifficultyTier.DEMONIC, DifficultyTier.fromScalar(2.00));
+        assertEquals(DifficultyTier.APOLLYON, DifficultyTier.fromScalar(2.30));
+    }
 }

@@ -179,28 +179,34 @@ public final class BayesianEstimator {
         table.put(FeatureExtractor.Feature.DAMAGE_EFFICIENCY, skillTable(
             counts(6.0, 3.0, 1.0), // Beginner
             counts(2.0, 6.0, 2.0), // Intermediate
-            counts(1.0, 3.0, 6.0)  // Advanced
+            counts(0.8, 2.2, 7.0)  // Advanced
         ));
         table.put(FeatureExtractor.Feature.RESOURCE_EFFICIENCY, skillTable(
             counts(6.0, 3.0, 1.0),
             counts(2.0, 5.5, 2.5),
-            counts(1.0, 2.5, 6.5)
+            counts(0.8, 2.2, 7.0)
         ));
         table.put(FeatureExtractor.Feature.TACTICAL_ADAPTATION, skillTable(
             counts(6.5, 2.5, 1.0),
             counts(2.0, 5.5, 2.5),
-            counts(1.0, 2.5, 6.5)
+            counts(0.8, 2.2, 7.0)
         ));
         table.put(FeatureExtractor.Feature.SURVIVAL_OUTCOME, skillTable(
-            counts(5.0, 3.5, 1.5),
+            counts(5.5, 3.0, 1.5),
             counts(2.0, 5.0, 3.0),
-            counts(1.0, 2.5, 6.5)
+            counts(0.8, 2.2, 7.0)
         ));
-        // Mild weight for decision consistency (never equates raw speed with skill)
+        // Mild weight for decision consistency (steady methodical pace is still rewarded)
         table.put(FeatureExtractor.Feature.DECISION_CONSISTENCY, skillTable(
             counts(4.0, 3.5, 2.5),
             counts(2.5, 4.5, 3.0),
             counts(2.0, 3.5, 4.5)
+        ));
+        // Decision pace: fast decisive combat execution accelerates adaptation for expert players
+        table.put(FeatureExtractor.Feature.DECISION_PACE, skillTable(
+            counts(5.5, 3.0, 1.5),
+            counts(2.5, 5.0, 2.5),
+            counts(0.8, 2.2, 7.0)
         ));
         return table;
     }

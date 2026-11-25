@@ -5,7 +5,10 @@ import com.adaptiverpg.analytics.DifficultyController;
 import com.adaptiverpg.analytics.PlayerSkillModel;
 import com.adaptiverpg.analytics.SkillLevel;
 import com.adaptiverpg.entities.Player;
+import com.adaptiverpg.inventory.Armor;
+import com.adaptiverpg.inventory.Inventory;
 import com.adaptiverpg.inventory.Potion;
+import com.adaptiverpg.inventory.Weapon;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,7 +19,7 @@ import java.util.Properties;
 
 /**
  * Lightweight zero-dependency save/load persistence for player progress,
- * map coordinates, Bayesian posterior, and adaptive difficulty state.
+ * equipment, multi-stage map coordinates, Bayesian posterior, and difficulty state.
  */
 public final class SaveManager {
 
@@ -47,9 +50,14 @@ public final class SaveManager {
         props.setProperty("player.level", String.valueOf(player.getLevel()));
         props.setProperty("player.xp", String.valueOf(player.getExperience()));
         props.setProperty("player.gold", String.valueOf(player.getGold()));
-        props.setProperty("inventory.health_potion", String.valueOf(player.getInventory().getQuantity("health_potion")));
-        props.setProperty("inventory.mana_potion", String.valueOf(player.getInventory().getQuantity("mana_potion")));
+        props.setProperty("player.weapon", player.getEquippedWeapon().getId());
+        props.setProperty("player.armor", player.getEquippedArmor().getId());
 
+        for (Inventory.Slot slot : player.getInventory().getAllSlots()) {
+            props.setProperty("inventory." + slot.item().getId(), String.valueOf(slot.quantity()));
+        }
+
+        props.setProperty("map.stage", String.valueOf(map.getCurrentStage()));
         props.setProperty("map.x", String.valueOf(map.getPlayerX()));
         props.setProperty("map.y", String.valueOf(map.getPlayerY()));
 
@@ -85,20 +93,30 @@ public final class SaveManager {
         int xp = parseInt(props, "player.xp", 0);
         int gold = parseInt(props, "player.gold", 25);
         player.restoreProgression(level, xp, gold);
+        Weapon.byId(props.getProperty("player.weapon", "basic_sword")).ifPresent(player::equipWeapon);
+        Armor.byId(props.getProperty("player.armor", "iron_armor")).ifPresent(player::equipArmor);
         player.setHpDirectly(parseInt(props, "player.hp", player.getEffectiveMaxHp()));
         player.setMpDirectly(parseInt(props, "player.mp", player.getMaxMp()));
 
         player.getInventory().clear();
-        int hpPots = parseInt(props, "inventory.health_potion", 0);
-        int mpPots = parseInt(props, "inventory.mana_potion", 0);
-        if (hpPots > 0) {
-            player.getInventory().addItem(Potion.healthPotion(), hpPots);
-        }
-        if (mpPots > 0) {
-            player.getInventory().addItem(Potion.manaPotion(), mpPots);
+        for (String key : props.stringPropertyNames()) {
+            if (!key.startsWith("inventory.")) {
+                continue;
+            }
+            String itemId = key.substring("inventory.".length());
+            int qty = parseInt(props, key, 0);
+            if (qty <= 0) {
+                continue;
+            }
+            Potion.byId(itemId).ifPresent(p -> player.getInventory().addItem(p, qty));
+            Weapon.byId(itemId).ifPresent(w -> player.getInventory().addItem(w, qty));
+            Armor.byId(itemId).ifPresent(a -> player.getInventory().addItem(a, qty));
         }
 
-        map.setPlayerPosition(parseInt(props, "map.x", 2), parseInt(props, "map.y", 4));
+        int stage = parseInt(props, "map.stage", 0);
+        int mx = parseInt(props, "map.x", 2);
+        int my = parseInt(props, "map.y", 4);
+        map.setStage(stage, mx, my);
 
         double pBeg = parseDouble(props, "bayes.beginner", 0.50);
         double pInt = parseDouble(props, "bayes.intermediate", 0.35);

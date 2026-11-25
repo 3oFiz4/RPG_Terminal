@@ -30,7 +30,7 @@ public final class Main {
     }
 
     private static GameConfig parseArgs(String[] args) {
-        GameConfig.Builder builder = new GameConfig.Builder();
+        GameConfig.Builder builder = new GameConfig.Builder().soundEnabled(true);
         if (args == null) {
             return builder.build();
         }
@@ -45,6 +45,12 @@ public final class Main {
                 builder.difficultyMode(GameConfig.DifficultyMode.FIXED_NORMAL);
             } else if ("--fixed-hard".equalsIgnoreCase(arg)) {
                 builder.difficultyMode(GameConfig.DifficultyMode.FIXED_HARD);
+            } else if ("--fixed-extreme".equalsIgnoreCase(arg)) {
+                builder.difficultyMode(GameConfig.DifficultyMode.FIXED_EXTREME);
+            } else if ("--fixed-apollyon".equalsIgnoreCase(arg)) {
+                builder.difficultyMode(GameConfig.DifficultyMode.FIXED_APOLLYON);
+            } else if ("--mute".equalsIgnoreCase(arg)) {
+                builder.soundEnabled(false);
             }
         }
         return builder.build();

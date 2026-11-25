@@ -21,7 +21,8 @@ public final class FeatureExtractor {
         RESOURCE_EFFICIENCY,
         TACTICAL_ADAPTATION,
         SURVIVAL_OUTCOME,
-        DECISION_CONSISTENCY
+        DECISION_CONSISTENCY,
+        DECISION_PACE
     }
 
     public enum Level {
@@ -44,6 +45,7 @@ public final class FeatureExtractor {
         features.put(Feature.TACTICAL_ADAPTATION, extractTacticalAdaptation(telemetry));
         features.put(Feature.SURVIVAL_OUTCOME, extractSurvivalOutcome(telemetry));
         features.put(Feature.DECISION_CONSISTENCY, extractDecisionConsistency(telemetry));
+        features.put(Feature.DECISION_PACE, extractDecisionPace(telemetry));
         return features;
     }
 
@@ -140,6 +142,29 @@ public final class FeatureExtractor {
             return Optional.of(Level.HIGH);
         }
         if (cv <= 0.85) {
+            return Optional.of(Level.MEDIUM);
+        }
+        return Optional.of(Level.LOW);
+    }
+
+    /**
+     * Evaluates attack/decision tempo from mean reaction time in milliseconds.
+     * Fast, decisive combat execution (< 1.4s average) signals high mastery.
+     */
+    private Optional<Level> extractDecisionPace(EncounterTelemetry t) {
+        List<Long> samples = t.getValidReactionTimesMs();
+        if (samples.size() < 2) {
+            return Optional.empty();
+        }
+        double mean = 0.0;
+        for (long v : samples) {
+            mean += v;
+        }
+        mean /= samples.size();
+        if (mean <= 1400.0) {
+            return Optional.of(Level.HIGH);
+        }
+        if (mean <= 3200.0) {
             return Optional.of(Level.MEDIUM);
         }
         return Optional.of(Level.LOW);

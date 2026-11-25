@@ -1,9 +1,12 @@
 package com.adaptiverpg.engine;
 
+import java.util.Optional;
 import java.util.Random;
 
 /**
- * Grid-based exploration map with walls, grass, encounter zones, and a healing shrine.
+ * Multi-stage exploration world with Verdant Pixel Meadow (Stage 0) and
+ * Tartarus Obsidian Labyrinth (Stage 1), featuring pixelated grass, shrines,
+ * treasure chests, portals, and 6 Mythical Boss encounters ending with the Minotaur.
  */
 public final class WorldMap {
 
@@ -12,7 +15,11 @@ public final class WorldMap {
         WALL('#'),
         TALL_GRASS(','),
         SHRINE('+'),
-        ENEMY_CAMP('E');
+        ENEMY_CAMP('E'),
+        TREASURE('T'),
+        BOSS('B'),
+        FINAL_BOSS('X'),
+        PORTAL('>');
 
         private final char symbol;
 
@@ -24,37 +31,59 @@ public final class WorldMap {
         public boolean isWalkable() { return this != WALL; }
     }
 
-    private static final String[] DEFAULT_LAYOUT = {
-        "####################",
-        "#..,,,,....E....,,,#",
-        "#..,,,,.........,,,#",
-        "#......####........#",
-        "#..+...#..#...E....#",
-        "#......#..#........#",
-        "#..,,,,....,,,,....#",
-        "#..,,,,.E..,,,,....#",
-        "#..................#",
-        "####################"
+    private static final String[] STAGE_0_MEADOW = {
+        "############################",
+        "#..,,,,,,..B..E......,,,,T.#",
+        "#..,,,,,,............,,,,,,#",
+        "#.......#####....###.......#",
+        "#..+....#...#....#.#..E....#",
+        "#.......#...#........,,,,,.>",
+        "#..,,,,,.....,,,,,...,,,,,.#",
+        "#..,,,,,..E..,,,,,....E....#",
+        "#.T......###.......#####.B.#",
+        "#..,,,,..#.#..,,,......T...#",
+        "############################"
     };
 
-    private final Tile[][] grid;
+    private static final String[] STAGE_1_LABYRINTH = {
+        "############################",
+        "#..,,,,..B...###...B..,,,,.#",
+        "#..,,,,......#.#......,,,,.#",
+        "#..###..###..#.#..###..###.#",
+        "#..+...............,..E....#",
+        "<.....,,,,,..E..,,,......X.#",
+        "#..###..###.......###..###.#",
+        "#..,,,,......###......,,,,.#",
+        "#.T,,,,...B..#.#..T...,,,,.#",
+        "#..,,,,...........E........#",
+        "############################"
+    };
+
+    private final Tile[][][] stages;
     private final int width;
     private final int height;
+    private int currentStage;
     private int playerX;
     private int playerY;
 
     public WorldMap() {
-        this.height = DEFAULT_LAYOUT.length;
-        this.width = DEFAULT_LAYOUT[0].length();
-        this.grid = new Tile[height][width];
-        for (int y = 0; y < height; y++) {
-            String row = DEFAULT_LAYOUT[y];
-            for (int x = 0; x < width; x++) {
-                this.grid[y][x] = parseTile(row.charAt(x));
-            }
-        }
+        this.height = STAGE_0_MEADOW.length;
+        this.width = STAGE_0_MEADOW[0].length();
+        this.stages = new Tile[2][height][width];
+        loadLayout(0, STAGE_0_MEADOW);
+        loadLayout(1, STAGE_1_LABYRINTH);
+        this.currentStage = 0;
         this.playerX = 2;
         this.playerY = 4;
+    }
+
+    private void loadLayout(int stageIndex, String[] layout) {
+        for (int y = 0; y < height; y++) {
+            String row = layout[y];
+            for (int x = 0; x < width; x++) {
+                this.stages[stageIndex][y][x] = parseTile(row.charAt(x));
+            }
+        }
     }
 
     private static Tile parseTile(char ch) {
@@ -63,12 +92,20 @@ public final class WorldMap {
             case ',' -> Tile.TALL_GRASS;
             case '+' -> Tile.SHRINE;
             case 'E' -> Tile.ENEMY_CAMP;
+            case 'T' -> Tile.TREASURE;
+            case 'B' -> Tile.BOSS;
+            case 'X' -> Tile.FINAL_BOSS;
+            case '>', '<' -> Tile.PORTAL;
             default -> Tile.FLOOR;
         };
     }
 
     public int getWidth() { return width; }
     public int getHeight() { return height; }
+    public int getCurrentStage() { return currentStage; }
+    public String getStageName() {
+        return currentStage == 0 ? "STAGE 1: VERDANT PIXEL MEADOW" : "STAGE 2: TARTARUS LABYRINTH";
+    }
     public int getPlayerX() { return playerX; }
     public int getPlayerY() { return playerY; }
 
@@ -76,7 +113,7 @@ public final class WorldMap {
         if (x < 0 || x >= width || y < 0 || y >= height) {
             return Tile.WALL;
         }
-        return grid[y][x];
+        return stages[currentStage][y][x];
     }
 
     public boolean movePlayer(int dx, int dy) {
@@ -97,18 +134,77 @@ public final class WorldMap {
         }
     }
 
+    public void setStage(int stageIndex, int x, int y) {
+        this.currentStage = Math.max(0, Math.min(1, stageIndex));
+        if (getTile(x, y).isWalkable()) {
+            this.playerX = x;
+            this.playerY = y;
+        } else {
+            this.playerX = 2;
+            this.playerY = 4;
+        }
+    }
+
+    public boolean tryUsePortal() {
+        if (getTile(playerX, playerY) != Tile.PORTAL) {
+            return false;
+        }
+        if (currentStage == 0) {
+            currentStage = 1;
+            playerX = 1;
+            playerY = 5;
+        } else {
+            currentStage = 0;
+            playerX = 26;
+            playerY = 5;
+        }
+        return true;
+    }
+
+    public Optional<String> getBossIdAtCurrentTile() {
+        Tile t = getTile(playerX, playerY);
+        if (t != Tile.BOSS && t != Tile.FINAL_BOSS) {
+            return Optional.empty();
+        }
+        if (currentStage == 0) {
+            if (playerY <= 3) return Optional.of("cerberus");
+            return Optional.of("medusa");
+        }
+        if (t == Tile.FINAL_BOSS) {
+            return Optional.of("minotaur");
+        }
+        if (playerX <= 12 && playerY <= 3) return Optional.of("hydra");
+        if (playerX >= 16 && playerY <= 3) return Optional.of("chimera");
+        return Optional.of("cyclops");
+    }
+
+    public void clearCurrentBossTile() {
+        Tile t = getTile(playerX, playerY);
+        if (t == Tile.BOSS || t == Tile.FINAL_BOSS) {
+            stages[currentStage][playerY][playerX] = Tile.FLOOR;
+        }
+    }
+
     public boolean triggersEncounter(Random random) {
         Tile current = getTile(playerX, playerY);
         if (current == Tile.ENEMY_CAMP) {
             return true;
         }
         if (current == Tile.TALL_GRASS) {
-            return random.nextDouble() < 0.30;
+            return random.nextDouble() < 0.25;
         }
         return false;
     }
 
     public boolean isOnShrine() {
         return getTile(playerX, playerY) == Tile.SHRINE;
+    }
+
+    public boolean collectTreasureIfPresent() {
+        if (getTile(playerX, playerY) == Tile.TREASURE) {
+            stages[currentStage][playerY][playerX] = Tile.FLOOR;
+            return true;
+        }
+        return false;
     }
 }

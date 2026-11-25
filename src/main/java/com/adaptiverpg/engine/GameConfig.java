@@ -14,7 +14,9 @@ public final class GameConfig {
         ADAPTIVE,
         FIXED_EASY,
         FIXED_NORMAL,
-        FIXED_HARD
+        FIXED_HARD,
+        FIXED_EXTREME,
+        FIXED_APOLLYON
     }
 
     private final RenderMode initialRenderMode;
@@ -29,6 +31,7 @@ public final class GameConfig {
     private final double maxStepPerEncounter;
     private final double hysteresisBand;
     private final Path saveFilePath;
+    private final boolean soundEnabled;
 
     private GameConfig(Builder builder) {
         this.initialRenderMode = builder.initialRenderMode;
@@ -43,6 +46,7 @@ public final class GameConfig {
         this.maxStepPerEncounter = builder.maxStepPerEncounter;
         this.hysteresisBand = builder.hysteresisBand;
         this.saveFilePath = builder.saveFilePath;
+        this.soundEnabled = builder.soundEnabled;
     }
 
     public static GameConfig defaults() {
@@ -61,6 +65,7 @@ public final class GameConfig {
     public double getMaxStepPerEncounter() { return maxStepPerEncounter; }
     public double getHysteresisBand() { return hysteresisBand; }
     public Path getSaveFilePath() { return saveFilePath; }
+    public boolean isSoundEnabled() { return soundEnabled; }
 
     public static final class Builder {
         private RenderMode initialRenderMode = RenderMode.COLORED_BLOCKS;
@@ -69,12 +74,13 @@ public final class GameConfig {
         private double priorIntermediate = 0.35;
         private double priorAdvanced = 0.15;
         private double laplaceSmoothingAlpha = 1.0;
-        private int minEncountersBeforeAdaptation = 2;
-        private double minDifficultyScale = 0.70;
-        private double maxDifficultyScale = 1.45;
-        private double maxStepPerEncounter = 0.08;
-        private double hysteresisBand = 0.04;
+        private int minEncountersBeforeAdaptation = 1;
+        private double minDifficultyScale = 0.65;
+        private double maxDifficultyScale = 2.30;
+        private double maxStepPerEncounter = 0.14;
+        private double hysteresisBand = 0.03;
         private Path saveFilePath = Path.of("saves", "rpg_save.properties");
+        private boolean soundEnabled = false;
 
         public Builder initialRenderMode(RenderMode mode) {
             this.initialRenderMode = Objects.requireNonNull(mode);
@@ -140,6 +146,11 @@ public final class GameConfig {
 
         public Builder saveFilePath(Path path) {
             this.saveFilePath = Objects.requireNonNull(path);
+            return this;
+        }
+
+        public Builder soundEnabled(boolean soundEnabled) {
+            this.soundEnabled = soundEnabled;
             return this;
         }
 

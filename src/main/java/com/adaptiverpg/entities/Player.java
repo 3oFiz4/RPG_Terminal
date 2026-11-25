@@ -62,17 +62,17 @@ public final class Player extends Entity {
 
     @Override
     public int getEffectiveMaxHp() {
-        return getMaxHp() + (equippedArmor != null ? equippedArmor.getMaxHpBonus() : 0);
+        return getMaxHp() + (level - 1) * 12 + (equippedArmor != null ? equippedArmor.getMaxHpBonus() : 0);
     }
 
     @Override
     public int getEffectiveAttack() {
-        return getBaseAttack() + (equippedWeapon != null ? equippedWeapon.getAttackBonus() : 0);
+        return getBaseAttack() + (level - 1) * 2 + (equippedWeapon != null ? equippedWeapon.getAttackBonus() : 0);
     }
 
     @Override
     public int getEffectiveDefense() {
-        return getBaseDefense() + (equippedArmor != null ? equippedArmor.getDefenseBonus() : 0);
+        return getBaseDefense() + (level - 1) + (equippedArmor != null ? equippedArmor.getDefenseBonus() : 0);
     }
 
     @Override
@@ -100,9 +100,13 @@ public final class Player extends Entity {
     public void grantRewards(int xp, int goldReward) {
         this.experience += Math.max(0, xp);
         this.gold += Math.max(0, goldReward);
+        int oldLevel = this.level;
         while (this.experience >= level * 60) {
             this.experience -= level * 60;
             this.level++;
+        }
+        if (this.level > oldLevel) {
+            fullRestore();
         }
     }
 

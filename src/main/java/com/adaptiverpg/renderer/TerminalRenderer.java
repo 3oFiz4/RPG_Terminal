@@ -7,9 +7,15 @@ import com.googlecode.lanterna.screen.Screen;
 import com.googlecode.lanterna.screen.TerminalScreen;
 import com.googlecode.lanterna.terminal.DefaultTerminalFactory;
 import com.googlecode.lanterna.terminal.Terminal;
+import com.googlecode.lanterna.terminal.swing.SwingTerminalFontConfiguration;
 
+import java.awt.Font;
+import java.awt.GraphicsEnvironment;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Manages the Lanterna terminal and screen lifecycle with buffered delta rendering.
@@ -41,10 +47,52 @@ public final class TerminalRenderer implements AutoCloseable {
         this.ownsTerminal = ownsTerminal;
     }
 
+    private static final int DEFAULT_COLS = 148;
+    private static final int DEFAULT_ROWS = 42;
+    private static final int FONT_SIZE_PT = 14;
+
     private static Terminal createDefaultTerminal() throws IOException {
-        DefaultTerminalFactory factory = new DefaultTerminalFactory();
-        factory.setForceTextTerminal(true);
-        return factory.createTerminal();
+        DefaultTerminalFactory factory = new DefaultTerminalFactory()
+            .setInitialTerminalSize(new TerminalSize(DEFAULT_COLS, DEFAULT_ROWS))
+            .setTerminalEmulatorTitle("Adaptive Terminal RPG — Mythic Labyrinth");
+        if (!GraphicsEnvironment.isHeadless()) {
+            factory.setTerminalEmulatorFontConfiguration(buildFontConfiguration());
+        }
+        try {
+            return factory.createTerminal();
+        } catch (IOException e) {
+            if (!GraphicsEnvironment.isHeadless()) {
+                return factory.createTerminalEmulator();
+            }
+            throw e;
+        }
+    }
+
+    private static SwingTerminalFontConfiguration buildFontConfiguration() {
+        Set<String> available = new HashSet<>(Arrays.asList(
+            GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()
+        ));
+        String[] preferred = {
+            "JetBrainsMono NF Thin",
+            "JetBrainsMono NFM Thin",
+            "JetBrainsMono Nerd Font Thin",
+            "JetBrainsMono NF",
+            "JetBrainsMono NFM",
+            "JetBrainsMono Nerd Font",
+            "JetBrains Mono",
+            "Consolas",
+            Font.MONOSPACED
+        };
+        String chosen = Font.MONOSPACED;
+        for (String name : preferred) {
+            if (available.contains(name)) {
+                chosen = name;
+                break;
+            }
+        }
+        Font primary = new Font(chosen, Font.PLAIN, FONT_SIZE_PT);
+        Font fallback = new Font(Font.MONOSPACED, Font.PLAIN, FONT_SIZE_PT);
+        return SwingTerminalFontConfiguration.newInstance(primary, fallback);
     }
 
     public synchronized void initialize() throws IOException {

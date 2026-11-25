@@ -103,4 +103,22 @@ class CombatEngineTest {
         CombatResult result = engine.executeTurn(player, goblin, CombatAction.attack());
         assertEquals(CombatResult.Status.INVALID_ACTION, result.getStatus());
     }
+
+    @Test
+    void timingMultiplierAndParryAffectCombatOutcome() {
+        CombatEngine engine = new CombatEngine(new Random(11L));
+        Player player = new Player("Hero");
+        Enemy orc = new Orc();
+        engine.startEncounter(player, orc);
+
+        CombatResult timedParried = engine.executeTurn(
+            player, orc, CombatAction.attack(), 1.50, true, true
+        );
+        assertTrue(timedParried.isPlayerCriticalHit(), "Perfect timing should guarantee a critical hit.");
+        assertTrue(timedParried.getDamageDealtByPlayer() >= 20);
+        if (timedParried.getEnemyIntent() != null && !timedParried.getEnemyIntent().isDefensive()) {
+            assertTrue(timedParried.isDefenseSucceeded(), "Parry should register defenseSucceeded.");
+            assertTrue(timedParried.getLogEntries().stream().anyMatch(s -> s.contains("PARRIED")));
+        }
+    }
 }

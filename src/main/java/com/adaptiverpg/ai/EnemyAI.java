@@ -129,4 +129,52 @@ public final class EnemyAI {
             return EnemyIntent.BASIC_ATTACK;
         }
     }
+
+    /**
+     * Configurable tactical policy for Mythical Bosses, adapting rapidly to player patterns.
+     */
+    public static final class MythicBossPolicy implements EnemyDecisionPolicy {
+        private final boolean prefersMagicDisrupt;
+        private final boolean prefersGuardCrush;
+        private final boolean favorsShieldOnLowHp;
+
+        public MythicBossPolicy(boolean prefersMagicDisrupt, boolean prefersGuardCrush, boolean favorsShieldOnLowHp) {
+            this.prefersMagicDisrupt = prefersMagicDisrupt;
+            this.prefersGuardCrush = prefersGuardCrush;
+            this.favorsShieldOnLowHp = favorsShieldOnLowHp;
+        }
+
+        @Override
+        public EnemyIntent decide(
+            Enemy self,
+            Player target,
+            PlayerTendencyTracker tendencies,
+            double aggression,
+            double decisionQuality,
+            Random random
+        ) {
+            boolean smartMove = random.nextDouble() < Math.max(0.45, decisionQuality);
+
+            if (smartMove && tendencies.getWindowCount() >= 1) {
+                if (tendencies.getConsecutiveDefends() >= 1 || (prefersGuardCrush && tendencies.recentRatio(CombatActionType.DEFEND) >= 0.30)) {
+                    return EnemyIntent.GUARD_BREAK;
+                }
+                if (tendencies.recentRatio(CombatActionType.ABILITY) >= 0.45 && (prefersMagicDisrupt || target.getMp() >= 8)) {
+                    return EnemyIntent.INTERRUPT;
+                }
+                if (favorsShieldOnLowHp && self.getHpRatio() < 0.45 && !self.isDefending() && tendencies.recentRatio(CombatActionType.ATTACK) >= 0.50) {
+                    return EnemyIntent.BONE_SHIELD;
+                }
+            }
+
+            double roll = random.nextDouble();
+            if (roll < 0.40 + (0.35 * aggression)) {
+                return EnemyIntent.HEAVY_CLEAVE;
+            }
+            if (roll < 0.78) {
+                return EnemyIntent.AGGRESSIVE_STRIKE;
+            }
+            return favorsShieldOnLowHp ? EnemyIntent.DEFEND : EnemyIntent.INTERRUPT;
+        }
+    }
 }

@@ -16,8 +16,26 @@ import java.util.Random;
 /**
  * Pure turn-based combat resolver decoupled from terminal rendering and Bayesian inference.
  * Player acts first; enemy acts after unless defeated or player fled.
+ * Supports both single-call turn resolution and two-phase interactive combat (timing + parry).
  */
 public final class CombatEngine {
+
+    /**
+     * Intermediate result after the player's action phase, before enemy retaliation.
+     */
+    public record PlayerPhaseOutcome(
+        CombatResult terminalResult,
+        CombatActionType actionType,
+        int damageDealt,
+        boolean criticalHit,
+        boolean abilityEffective,
+        boolean ineffective,
+        List<String> logs
+    ) {
+        public boolean isEncounterEnded() {
+            return terminalResult != null;
+        }
+    }
 
     private final DamageCalculator damageCalculator;
     private final Random random;
@@ -92,9 +110,35 @@ public final class CombatEngine {
     }
 
     public CombatResult executeTurn(Player player, Enemy enemy, CombatAction action) {
+        return executeTurn(player, enemy, action, 1.0, false, false);
+    }
+
+    public CombatResult executeTurn(
+        Player player,
+        Enemy enemy,
+        CombatAction action,
+        double timingMultiplier,
+        boolean guaranteedCrit,
+        boolean parried
+    ) {
+        PlayerPhaseOutcome phase = executePlayerPhase(player, enemy, action, timingMultiplier, guaranteedCrit);
+        if (phase.isEncounterEnded()) {
+            return phase.terminalResult();
+        }
+        return executeEnemyPhase(player, enemy, phase, parried);
+    }
+
+    public PlayerPhaseOutcome executePlayerPhase(
+        Player player,
+        Enemy enemy,
+        CombatAction action,
+        double timingMultiplier,
+        boolean guaranteedCrit
+    ) {
         Optional<String> validationError = validateAction(player, enemy, action);
         if (validationError.isPresent()) {
-            return CombatResult.invalid(validationError.get());
+            CombatResult invalid = CombatResult.invalid(validationError.get());
+            return new PlayerPhaseOutcome(invalid, null, 0, false, false, true, invalid.getLogEntries());
         }
 
         turnNumber++;
@@ -105,12 +149,13 @@ public final class CombatEngine {
         boolean playerCrit = false;
         boolean abilityEffective = false;
         boolean ineffective = false;
+        double safeTiming = Math.max(0.75, Math.min(1.60, timingMultiplier));
+        double bonusCrit = guaranteedCrit ? 1.0 : 0.0;
 
-        // 1. Player acts first
         switch (action.getType()) {
             case ATTACK -> {
                 DamageCalculator.DamageOutcome outcome = damageCalculator.calculate(
-                    player, enemy, 1.0, 0, 0.0, false, false
+                    player, enemy, safeTiming, 0, bonusCrit, false, false
                 );
                 playerDamage = enemy.takeDamage(outcome.damage());
                 playerCrit = outcome.critical();
@@ -133,9 +178,9 @@ public final class CombatEngine {
                     logs.add(String.format("%s casts %s, raising a protective barrier.", player.getName(), ability.getName()));
                 } else {
                     boolean pierce = ability.getEffectType() == Ability.EffectType.MAGICAL_DAMAGE;
-                    double extraCrit = ability.getEffectType() == Ability.EffectType.PRIORITY_STRIKE ? 0.15 : 0.0;
+                    double extraCrit = bonusCrit + (ability.getEffectType() == Ability.EffectType.PRIORITY_STRIKE ? 0.15 : 0.0);
                     DamageCalculator.DamageOutcome outcome = damageCalculator.calculate(
-                        player, enemy, ability.getPowerMultiplier(), ability.getFlatBonus(), extraCrit, pierce, false
+                        player, enemy, ability.getPowerMultiplier() * safeTiming, ability.getFlatBonus(), extraCrit, pierce, false
                     );
                     playerDamage = enemy.takeDamage(outcome.damage());
                     playerCrit = outcome.critical();
@@ -166,10 +211,11 @@ public final class CombatEngine {
                 if (random.nextDouble() < fleeChance) {
                     logs.add(player.getName() + " successfully fled from " + enemy.getName() + "!");
                     tendencyTracker.recordAction(CombatActionType.FLEE);
-                    return new CombatResult(
+                    CombatResult fledResult = new CombatResult(
                         CombatResult.Status.FLED, logs, CombatActionType.FLEE,
                         0, 0, false, false, false, false, null
                     );
+                    return new PlayerPhaseOutcome(fledResult, CombatActionType.FLEE, 0, false, false, false, logs);
                 } else {
                     ineffective = true;
                     logs.add(player.getName() + " tried to flee, but " + enemy.getName() + " blocked the escape!");
@@ -179,20 +225,29 @@ public final class CombatEngine {
 
         tendencyTracker.recordAction(action.getType());
 
-        // Check enemy defeat before enemy turn
         if (!enemy.isAlive()) {
             player.grantRewards(enemy.getXpReward(), enemy.getGoldReward());
             logs.add(String.format(
                 "%s is defeated! Gained %d XP and %d Gold.",
                 enemy.getName(), enemy.getXpReward(), enemy.getGoldReward()
             ));
-            return new CombatResult(
+            CombatResult victory = new CombatResult(
                 CombatResult.Status.PLAYER_VICTORY, logs, action.getType(),
                 playerDamage, 0, playerCrit, false, abilityEffective, ineffective, null
             );
+            return new PlayerPhaseOutcome(victory, action.getType(), playerDamage, playerCrit, abilityEffective, ineffective, logs);
         }
 
-        // 2. Enemy acts after player
+        return new PlayerPhaseOutcome(null, action.getType(), playerDamage, playerCrit, abilityEffective, ineffective, logs);
+    }
+
+    public CombatResult executeEnemyPhase(
+        Player player,
+        Enemy enemy,
+        PlayerPhaseOutcome playerPhase,
+        boolean parried
+    ) {
+        List<String> logs = new ArrayList<>(playerPhase.logs());
         enemy.clearTurnDefense();
         EnemyIntent intent = enemy.chooseIntent(player, tendencyTracker, random);
         int damageToPlayer = 0;
@@ -206,8 +261,12 @@ public final class CombatEngine {
             DamageCalculator.DamageOutcome enemyOutcome = damageCalculator.calculate(
                 enemy, player, intent.getDamageMultiplier(), 0, 0.0, false, intent.bypassesDefense()
             );
-            damageToPlayer = player.takeDamage(enemyOutcome.damage());
-            defenseSucceeded = player.isDefending() && enemyOutcome.mitigatedByDefense();
+            int rawDamage = enemyOutcome.damage();
+            if (parried) {
+                rawDamage = Math.max(1, (int) Math.round(rawDamage * 0.60));
+            }
+            damageToPlayer = player.takeDamage(rawDamage);
+            defenseSucceeded = parried || (player.isDefending() && enemyOutcome.mitigatedByDefense());
 
             StringBuilder msg = new StringBuilder();
             msg.append(String.format(
@@ -217,7 +276,9 @@ public final class CombatEngine {
             if (enemyOutcome.critical()) {
                 msg.append(" (CRITICAL!)");
             }
-            if (intent.bypassesDefense() && player.isDefending()) {
+            if (parried) {
+                msg.append(" [PARRIED!]");
+            } else if (intent.bypassesDefense() && player.isDefending()) {
                 msg.append(" [pierced guard!]");
             } else if (defenseSucceeded) {
                 msg.append(" [mitigated]");
@@ -232,7 +293,6 @@ public final class CombatEngine {
             logs.add(msg.toString());
         }
 
-        // Tick player ability cooldowns at end of round
         player.tickAbilityCooldowns();
 
         CombatResult.Status status = player.isAlive()
@@ -243,8 +303,9 @@ public final class CombatEngine {
         }
 
         return new CombatResult(
-            status, logs, action.getType(),
-            playerDamage, damageToPlayer, playerCrit, defenseSucceeded, abilityEffective, ineffective, intent
+            status, logs, playerPhase.actionType(),
+            playerPhase.damageDealt(), damageToPlayer, playerPhase.criticalHit(),
+            defenseSucceeded, playerPhase.abilityEffective(), playerPhase.ineffective(), intent
         );
     }
 }

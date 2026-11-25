@@ -181,6 +181,49 @@ public final class ScreenBuffer {
         }
     }
 
+    public void drawTextCentered(int y, String text, TextColor fg, TextColor bg) {
+        if (text == null) {
+            return;
+        }
+        int x = Math.max(1, (width - text.length()) / 2);
+        drawText(x, y, text, fg, bg);
+    }
+
+    public void fillRect(int x, int y, int rectWidth, int rectHeight, char ch, TextColor fg, TextColor bg) {
+        for (int ry = y; ry < y + rectHeight; ry++) {
+            for (int rx = x; rx < x + rectWidth; rx++) {
+                setCell(rx, ry, ch, fg, bg);
+            }
+        }
+    }
+
+    public void drawStyledBox(int x, int y, int boxWidth, int boxHeight, String title, TextColor borderColor, RenderMode mode) {
+        if (mode == RenderMode.PLAIN_ASCII) {
+            drawBox(x, y, boxWidth, boxHeight, title, borderColor);
+            return;
+        }
+        if (boxWidth < 2 || boxHeight < 2) {
+            return;
+        }
+        for (int bx = x; bx < x + boxWidth; bx++) {
+            setCell(bx, y, '\u2550', borderColor, ColorPalette.BG_DEFAULT);
+            setCell(bx, y + boxHeight - 1, '\u2550', borderColor, ColorPalette.BG_DEFAULT);
+        }
+        for (int by = y; by < y + boxHeight; by++) {
+            setCell(x, by, '\u2551', borderColor, ColorPalette.BG_DEFAULT);
+            setCell(x + boxWidth - 1, by, '\u2551', borderColor, ColorPalette.BG_DEFAULT);
+        }
+        setCell(x, y, '\u2554', borderColor, ColorPalette.BG_DEFAULT);
+        setCell(x + boxWidth - 1, y, '\u2557', borderColor, ColorPalette.BG_DEFAULT);
+        setCell(x, y + boxHeight - 1, '\u255A', borderColor, ColorPalette.BG_DEFAULT);
+        setCell(x + boxWidth - 1, y + boxHeight - 1, '\u255D', borderColor, ColorPalette.BG_DEFAULT);
+
+        if (title != null && !title.isEmpty() && boxWidth > 4) {
+            String clipped = title.length() > boxWidth - 4 ? title.substring(0, boxWidth - 4) : title;
+            drawText(x + 2, y, " " + clipped + " ", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        }
+    }
+
     public void drawBox(int x, int y, int boxWidth, int boxHeight, String title, TextColor borderColor) {
         if (boxWidth < 2 || boxHeight < 2) {
             return;
@@ -229,23 +272,27 @@ public final class ScreenBuffer {
      * Transparent cells leave the underlying buffer intact.
      */
     public void drawSprite(int originX, int originY, Sprite sprite, RenderMode mode) {
+        drawSprite(originX, originY, sprite, mode, null);
+    }
+
+    public void drawSprite(int originX, int originY, Sprite sprite, RenderMode mode, TextColor flashOverride) {
         Objects.requireNonNull(sprite);
         Objects.requireNonNull(mode);
 
         switch (mode) {
-            case COLORED_BLOCKS -> drawSpriteColoredBlocks(originX, originY, sprite);
-            case HALF_BLOCKS -> drawSpriteHalfBlocks(originX, originY, sprite);
-            case PLAIN_ASCII -> drawSpriteAscii(originX, originY, sprite);
+            case COLORED_BLOCKS -> drawSpriteColoredBlocks(originX, originY, sprite, flashOverride);
+            case HALF_BLOCKS -> drawSpriteHalfBlocks(originX, originY, sprite, flashOverride);
+            case PLAIN_ASCII -> drawSpriteAscii(originX, originY, sprite, flashOverride);
         }
     }
 
-    private void drawSpriteColoredBlocks(int originX, int originY, Sprite sprite) {
+    private void drawSpriteColoredBlocks(int originX, int originY, Sprite sprite, TextColor flashOverride) {
         for (int sy = 0; sy < sprite.getHeight(); sy++) {
             for (int sx = 0; sx < sprite.getWidth(); sx++) {
                 if (sprite.isTransparent(sx, sy)) {
                     continue;
                 }
-                TextColor color = sprite.getColorAt(sx, sy);
+                TextColor color = flashOverride != null ? flashOverride : sprite.getColorAt(sx, sy);
                 int tx = originX + (sx * 2);
                 int ty = originY + sy;
                 setCell(tx, ty, ' ', ColorPalette.FG_DEFAULT, color);
@@ -254,7 +301,7 @@ public final class ScreenBuffer {
         }
     }
 
-    private void drawSpriteHalfBlocks(int originX, int originY, Sprite sprite) {
+    private void drawSpriteHalfBlocks(int originX, int originY, Sprite sprite, TextColor flashOverride) {
         // Pack two vertical sprite rows into a single terminal row using upper half-block (▀).
         for (int sy = 0; sy < sprite.getHeight(); sy += 2) {
             int ty = originY + (sy / 2);
@@ -266,21 +313,26 @@ public final class ScreenBuffer {
                 }
                 int tx = originX + sx;
                 Cell existing = getCell(tx, ty);
-                TextColor topColor = topTransparent ? existing.getBackground() : sprite.getColorAt(sx, sy);
-                TextColor botColor = botTransparent ? existing.getBackground() : sprite.getColorAt(sx, sy + 1);
+                TextColor topColor = topTransparent
+                    ? existing.getBackground()
+                    : (flashOverride != null ? flashOverride : sprite.getColorAt(sx, sy));
+                TextColor botColor = botTransparent
+                    ? existing.getBackground()
+                    : (flashOverride != null ? flashOverride : sprite.getColorAt(sx, sy + 1));
                 setCell(tx, ty, '\u2580', topColor, botColor);
             }
         }
     }
 
-    private void drawSpriteAscii(int originX, int originY, Sprite sprite) {
+    private void drawSpriteAscii(int originX, int originY, Sprite sprite, TextColor flashOverride) {
         for (int sy = 0; sy < sprite.getHeight(); sy++) {
             for (int sx = 0; sx < sprite.getWidth(); sx++) {
                 if (sprite.isTransparent(sx, sy)) {
                     continue;
                 }
                 char ch = sprite.getSymbolAt(sx, sy);
-                setCell(originX + sx, originY + sy, ch, sprite.getColorAt(sx, sy), ColorPalette.BG_DEFAULT);
+                TextColor fg = flashOverride != null ? flashOverride : sprite.getColorAt(sx, sy);
+                setCell(originX + sx, originY + sy, ch, fg, ColorPalette.BG_DEFAULT);
             }
         }
     }

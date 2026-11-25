@@ -5,8 +5,16 @@ import com.adaptiverpg.engine.GameEngine;
 import com.adaptiverpg.engine.GameState;
 import com.adaptiverpg.engine.SaveManager;
 import com.adaptiverpg.engine.WorldMap;
+import com.adaptiverpg.entities.Enemy;
+import com.adaptiverpg.entities.enemies.EnemyFactory;
 import com.adaptiverpg.entities.enemies.Goblin;
 import com.adaptiverpg.input.InputAction;
+import com.adaptiverpg.inventory.Armor;
+import com.adaptiverpg.inventory.Potion;
+import com.adaptiverpg.inventory.Weapon;
+import com.adaptiverpg.renderer.ColorPalette;
+import com.adaptiverpg.renderer.Sprite;
+import com.adaptiverpg.renderer.SpriteLoader;
 import com.adaptiverpg.renderer.TerminalRenderer;
 import com.googlecode.lanterna.TerminalSize;
 import com.googlecode.lanterna.terminal.virtual.DefaultVirtualTerminal;
@@ -94,5 +102,85 @@ class GameIntegrationTest {
 
         renderer.close();
         assertFalse(renderer.isInitialized());
+    }
+
+    @Test
+    void wideBufferRendersPixelSpritesAndInteractiveOverlays() throws IOException {
+        SpriteLoader loader = new SpriteLoader();
+        for (String id : new String[]{"hero", "goblin", "orc", "skeleton"}) {
+            Sprite s = loader.getOrLoadBuiltIn(id);
+            assertEquals(16, s.getWidth(), "Upgraded sprite width should be 16 for " + id);
+            assertEquals(14, s.getHeight(), "Upgraded sprite height should be 14 for " + id);
+        }
+
+        DefaultVirtualTerminal vt = new DefaultVirtualTerminal(new TerminalSize(124, 36));
+        GameEngine engine = new GameEngine(GameConfig.defaults(), new Random(12L));
+        try (TerminalRenderer renderer = new TerminalRenderer(vt)) {
+            renderer.initialize();
+
+            // Main Menu
+            engine.renderToBuffer(renderer.getBuffer());
+            assertTrue(renderer.render() > 0);
+
+            // Exploration (Pixelated grass map)
+            engine.handleInput(InputAction.OPTION_1);
+            engine.renderToBuffer(renderer.getBuffer());
+            assertTrue(renderer.render() > 0);
+
+            // Combat with interactive timing bar + projectile + popup overlays
+            engine.beginEncounter(new Goblin());
+            engine.getCombatVisual().setTimingBar(true, 0.5, "STRIKE TIMING!");
+            engine.getCombatVisual().setProjectile(">>> SLASH! >>>", 0.5, ColorPalette.HIGHLIGHT);
+            engine.getCombatVisual().setEnemyPopup("PERFECT! -28", ColorPalette.HIGHLIGHT);
+            engine.renderToBuffer(renderer.getBuffer());
+            assertTrue(renderer.render() > 0);
+        }
+    }
+
+    @Test
+    void treasureChestGrantsLootOnceAndTurnsToFloor() {
+        WorldMap map = new WorldMap();
+        assertEquals(WorldMap.Tile.TREASURE, map.getTile(2, 8));
+        map.setPlayerPosition(2, 8);
+        assertTrue(map.collectTreasureIfPresent());
+        assertEquals(WorldMap.Tile.FLOOR, map.getTile(2, 8));
+        assertFalse(map.collectTreasureIfPresent());
+    }
+
+    @Test
+    void multiStagePortalAndSixMythicalBossesAndNewItemsWorkCleanly() throws IOException {
+        EnemyFactory factory = new EnemyFactory();
+        String[] bosses = {"cerberus", "medusa", "hydra", "chimera", "cyclops", "minotaur"};
+        SpriteLoader loader = new SpriteLoader();
+        for (String bossId : bosses) {
+            Enemy boss = factory.createBoss(bossId);
+            assertTrue(boss.isBoss(), bossId + " should be marked as boss.");
+            Sprite s = loader.getOrLoadBuiltIn(boss.getSpriteId());
+            assertTrue(s.getWidth() >= 16 && s.getHeight() >= 14);
+        }
+
+        WorldMap map = new WorldMap();
+        assertEquals(0, map.getCurrentStage());
+        map.setPlayerPosition(27, 5);
+        assertTrue(map.tryUsePortal());
+        assertEquals(1, map.getCurrentStage());
+
+        map.setPlayerPosition(25, 5);
+        assertEquals("minotaur", map.getBossIdAtCurrentTile().orElseThrow());
+
+        GameEngine engine = new GameEngine(GameConfig.defaults(), new Random(21L));
+        engine.handleInput(InputAction.OPTION_1); // MAIN_MENU -> EXPLORATION
+        engine.getPlayer().getInventory().addItem(Weapon.mythrilFang(), 1);
+        engine.getPlayer().getInventory().addItem(Armor.minotaurAegis(), 1);
+        engine.getPlayer().getInventory().addItem(Potion.heroicDraught(), 1);
+        assertEquals(1, engine.getPlayer().getInventory().getGearItems().size() >= 2 ? 1 : 0);
+
+        DefaultVirtualTerminal vt = new DefaultVirtualTerminal(new TerminalSize(148, 42));
+        try (TerminalRenderer renderer = new TerminalRenderer(vt)) {
+            renderer.initialize();
+            engine.beginEncounter(factory.createBoss("minotaur"));
+            engine.renderToBuffer(renderer.getBuffer());
+            assertTrue(renderer.render() > 0);
+        }
     }
 }

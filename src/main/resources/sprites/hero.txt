@@ -1,8 +1,14 @@
-   yyyy   
-  bbbbbb  
-  bssssb  
-  bsoosb  
- rbbbbbbrc
- rbbccbbrc
-  bb  bb  
-  dd  dd  
+     yyyyy      
+    yYYYYYy     
+   BbbbbbbbB  c 
+   BwbbbbbwbB cw
+   BssssssssB cC
+   BsKssKsKsB cC
+   BssYYYYssB cC
+  rBbbbYYbbbByy 
+ rRBbBccccBbBY  
+rRRBbBwwwwBbB   
+rR BbbbbbbbB    
+   Bbb  bbB     
+   dYY  YYd     
+  ddd    ddd    

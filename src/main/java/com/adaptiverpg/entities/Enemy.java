@@ -19,11 +19,14 @@ public abstract class Enemy extends Entity {
     private final int goldReward;
     private final EnemyDecisionPolicy decisionPolicy;
 
-    // Adaptive difficulty modifiers applied per encounter (never merely inflating HP)
+    // Adaptive difficulty modifiers applied per encounter
     private double damageMultiplier = 1.0;
     private double defenseMultiplier = 1.0;
     private double aggression = 0.5;
     private double decisionQuality = 0.5;
+    private double hpMultiplier = 1.0;
+    private final boolean boss;
+    private final String title;
 
     protected Enemy(
         String archetypeId,
@@ -39,12 +42,34 @@ public abstract class Enemy extends Entity {
         int goldReward,
         EnemyDecisionPolicy decisionPolicy
     ) {
+        this(archetypeId, name, spriteId, maxHp, maxMp, baseAttack, baseDefense, speed, critChance,
+            xpReward, goldReward, decisionPolicy, false, "");
+    }
+
+    protected Enemy(
+        String archetypeId,
+        String name,
+        String spriteId,
+        int maxHp,
+        int maxMp,
+        int baseAttack,
+        int baseDefense,
+        int speed,
+        double critChance,
+        int xpReward,
+        int goldReward,
+        EnemyDecisionPolicy decisionPolicy,
+        boolean boss,
+        String title
+    ) {
         super(name, maxHp, maxMp, baseAttack, baseDefense, speed, critChance);
         this.archetypeId = Objects.requireNonNull(archetypeId);
         this.spriteId = Objects.requireNonNull(spriteId);
         this.xpReward = Math.max(0, xpReward);
         this.goldReward = Math.max(0, goldReward);
         this.decisionPolicy = Objects.requireNonNull(decisionPolicy);
+        this.boss = boss;
+        this.title = title == null ? "" : title;
     }
 
     public String getArchetypeId() { return archetypeId; }
@@ -52,6 +77,8 @@ public abstract class Enemy extends Entity {
     public int getXpReward() { return xpReward; }
     public int getGoldReward() { return goldReward; }
     public EnemyDecisionPolicy getDecisionPolicy() { return decisionPolicy; }
+    public boolean isBoss() { return boss; }
+    public String getTitle() { return title; }
 
     public void applyDifficultyModifiers(
         double damageMultiplier,
@@ -59,10 +86,30 @@ public abstract class Enemy extends Entity {
         double aggression,
         double decisionQuality
     ) {
-        this.damageMultiplier = Math.max(0.5, Math.min(2.0, damageMultiplier));
-        this.defenseMultiplier = Math.max(0.5, Math.min(2.0, defenseMultiplier));
+        applyDifficultyModifiers(damageMultiplier, defenseMultiplier, aggression, decisionQuality, 1.0);
+    }
+
+    public void applyDifficultyModifiers(
+        double damageMultiplier,
+        double defenseMultiplier,
+        double aggression,
+        double decisionQuality,
+        double hpMultiplier
+    ) {
+        this.damageMultiplier = Math.max(0.5, Math.min(2.5, damageMultiplier));
+        this.defenseMultiplier = Math.max(0.5, Math.min(2.5, defenseMultiplier));
         this.aggression = Math.max(0.0, Math.min(1.0, aggression));
         this.decisionQuality = Math.max(0.0, Math.min(1.0, decisionQuality));
+        boolean fullHealth = getHp() == getMaxHp();
+        this.hpMultiplier = Math.max(0.7, Math.min(2.2, hpMultiplier));
+        if (fullHealth) {
+            setHpDirectly(getEffectiveMaxHp());
+        }
+    }
+
+    @Override
+    public int getEffectiveMaxHp() {
+        return Math.max(1, (int) Math.round(getMaxHp() * hpMultiplier));
     }
 
     public double getDamageMultiplier() { return damageMultiplier; }

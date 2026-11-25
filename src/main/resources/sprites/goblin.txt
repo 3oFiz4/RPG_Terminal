@@ -1,7 +1,14 @@
-  #    #  
-  ######  
- ## ## ## 
- #  oo  # 
-  ######  
-  # dd #  
-   #  #   
+  g          g  
+  g#        #g  
+  gg########gg  
+   #g######g#   
+   #oo####oo#   
+   #K######K#   
+   ##wKwwKw##   
+    ########    
+   dYYdYYdYYd   
+  YdYdYYYYdYdY  
+ c YdYYYYYYdY   
+Cw  #YYYYYY#    
+    g#    #g    
+   dd      dd   

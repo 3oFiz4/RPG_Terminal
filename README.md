@@ -1,122 +1,144 @@
-# Adaptive Terminal RPG (Java 21 + Lanterna)
+# Adaptive Terminal RPG — Mythic Labyrinth (Java 21 + Lanterna)
 
-A modular, terminal-based turn-based RPG inspired by classic Pokémon-style combat, featuring character-cell pixel art rendering, tactical enemy AI, and a Bayesian player-skill estimator driving smooth adaptive difficulty.
+RPG berbasis terminal dengan sistem pertarungan bergiliran interaktif (*interactive turn-based*), dilengkapi layar ekstra lebar **148x42**, font **JetBrainsMono NF Thin** dengan detail mikropiksel *wedge* (`◢ ◣ ◤ ◥`), 2 peta petualangan, 6 Bos Mitologi dengan **Minotaur** sebagai Final Boss, efek suara chiptune 8-bit, serta inferensi Bayesian 8 tingkat kesulitan (*Noob* hingga *Apollyon*).
 
-## Key Features
+## Fitur Utama
 
-- **Terminal Pixel-Art Renderer (Lanterna 3.1.2)**: Double-buffered `ScreenBuffer` with delta cell diffing, 2D sprite loader with transparent cells, dynamic terminal resize handling, safe terminal restoration, and 3 rendering modes (`COLORED_BLOCKS`, `HALF_BLOCKS`, `PLAIN_ASCII`).
-- **Turn-Based RPG Mechanics**: Player with HP/MP, equipment (`Basic Sword`, `Iron Armor`), consumables (`Health Potion`, `Mana Potion`), and 4 validated abilities (`Power Strike`, `Fireball`, `Shield`, `Quick Strike`).
-- **Extensible Enemy Architecture & Adaptive AI**: `Goblin`, `Orc`, and `Skeleton` registered via `EnemyFactory`, each with distinct `EnemyDecisionPolicy` tactics that respond to player tendencies (guard-breaking turtles, interrupting ability spam, shielding against physical spam).
-- **Bayesian Player-Skill Estimation**: Decoupled raw telemetry (`PlayerTelemetry`), low-correlation feature extraction (`FeatureExtractor`), and log-space Naive Bayes inference (`BayesianEstimator`) with Laplace smoothing, missing-observation handling, and no speed-equals-skill bias.
-- **Bounded Adaptive Difficulty**: `DifficultyController` scales enemy damage, defense, aggression, and tactical decision quality gradually with minimum encounter thresholds, confidence damping, hysteresis anti-oscillation, and fixed-difficulty modes.
-- **Save / Load Persistence**: Lightweight `.properties` save files preserving player progress, map position, Bayesian posterior, and difficulty state.
+- **Renderer Pixel-Art Layar Lebar (148x42 + JetBrainsMono NF Thin)**: `ScreenBuffer` beresolusi awal **148x42** dengan *double-buffering*, *delta cell diffing*, sprite 2D berdetail tinggi (**16x14** untuk karakter & monster, **20x15** untuk bos mitologi), detail *wedge* (`◢ ◣ ◤ ◥`), serta 3 mode rendering (`COLORED_BLOCKS`, `HALF_BLOCKS`, `PLAIN_ASCII`).
+- **2 Tahap Peta & Lanskap Padang Rumput Pixelated**:
+  - **Stage 1 — Verdant Pixel Meadow**: Padang rumput *pixelated* multi-warna, dinding batu berbayang, Kuil Penyembuh (`+`), Peti Harta (`T`), Kamp Musuh (`E`), bos **Cerberus** & **Medusa**, serta Portal (`>`) menuju Stage 2.
+  - **Stage 2 — Tartarus Obsidian Labyrinth**: Labirin batu obsidian dengan rumput terkutuk, peti harta langka, bos **Hydra**, **Chimera**, **Cyclops**, dan takhta Final Boss **Minotaur** (`X`).
+- **6 Bos Mitologi**: Hadapi **Cerberus**, **Medusa**, **Hydra**, **Chimera**, **Cyclops**, dan Final Boss **Minotaur (Lord of the Labyrinth)**, masing-masing dengan sprite 20x15 unik, taktik AI adaptif, dan drop perlengkapan legendaris.
+- **Pertarungan Interaktif (*Timed Strike & Parry*)**:
+  - **Strike Timing Meter**: Tekan `[SPACE]` atau `[ENTER]` tepat di tengah meteran untuk serangan **PERFECT! (1.50x + Critical Terjamin)** atau **GREAT! (1.25x)**.
+  - **Reactive Parry**: Tekan `[SPACE]` saat musuh bersiap menyerang balik untuk melakukan **PARRY** (-40% damage masuk).
+  - **Animasi Pertarungan**: Gerakan *lunge*, proyektil tebasan / bola api, *hit flash*, dan popup damage melayang.
+- **Inferensi Bayesian Cerdas & 8 Tingkat Kesulitan**:
+  - Menganalisis efisiensi damage, efisiensi sumber daya, adaptasi taktik, konsistensi, serta **kecepatan keputusan menyerang** (*Decision Pace*).
+  - Menyesuaikan skala kesulitan secara dinamis ke 8 tier: **Noob → Amateur → Skilled → Pro → Advanced → Extreme → Demonic → Apollyon (2.30x)**!
+- **Senjata, Armor & Ramuan Baru**:
+  - **Senjata**: `Basic Sword`, `Steel Blade`, `Runic Greatsword`, `Aegis Spear`, `Mythril Fang`.
+  - **Armor**: `Iron Armor`, `Knight Plate`, `Obsidian Mail`, `Minotaur Aegis`.
+  - **Ramuan**: `Health Potion`, `Greater HP Potion`, `Mana Potion`, `Elixir of Clarity`, `Heroic Draught`.
+  - Tekan `[I]` untuk membuka Inventaris dan gunakan `[1-9]` untuk memakai ramuan atau memasang (*equip*) senjata & armor.
+- **Efek Suara Chiptune 8-Bit**: Sintesis audio prosedural bawaan JDK (`javax.sound.sampled`) tanpa aset eksternal (tombol `[N]` untuk mute/unmute atau flag `--mute`).
 
-## Requirements
+## Persyaratan (Wajib Instal Font Terlebih Dahulu)
 
-- **Java Development Kit (JDK) 21** or later.
-- **Gradle 8.5+** (or use the included GitHub Actions CI workflow).
-- A UTF-8 capable terminal emulator (supports ANSI colors; use `--ascii` for minimal terminals).
+1. **Font `JetBrainsMono NF Thin` (Wajib untuk Tampilan Optimal):**
+   - Unduh dan instal paket **JetBrainsMono Nerd Font** (dari [nerdfonts.com](https://www.nerdfonts.com/font-downloads)), lalu pastikan varian **`JetBrainsMono NF Thin`** terinstal di sistem Anda sebelum menjalankan game.
+   - Font ini diperlukan agar seluruh simbol *wedge* (`◢ ◣ ◤ ◥`), blok piksel mikro, dan ikon UI tampil tajam pada layar **148x42**. *(Game tetap memiliki fallback ke `JetBrainsMono NF` / `Consolas` / `Monospaced` jika font belum terinstal, namun detail piksel tidak akan seoptimal `JetBrainsMono NF Thin`.)*
+2. **Java Development Kit (JDK) 21** atau lebih baru.
+3. **Gradle 8.5+**.
 
-## Build & Run Instructions
+## Cara Build & Menjalankan (Build & Run Instructions)
 
 ### Linux
 
 ```bash
-# Verify Java 21+ and Gradle
+# Verifikasi Java 21+ dan Gradle
 java -version
 gradle -version
 
-# Run JUnit 5 test suite
-gradle clean test
+# Jalankan build dan seluruh suite pengujian JUnit 5
+gradle clean build test --console=plain
 
-# Run the game in your terminal
+# Jalankan game
 gradle run --console=plain
 ```
 
 ### macOS
 
 ```bash
-# Install JDK 21 & Gradle via Homebrew if needed
+# Instal JDK 21 & Gradle melalui Homebrew jika diperlukan
 brew install openjdk@21 gradle
 
-# Run tests
-gradle clean test
+# Jalankan build dan pengujian
+gradle clean build test --console=plain
 
-# Run the game in Terminal.app or iTerm2
+# Jalankan game
 gradle run --console=plain
 ```
 
 ### Windows (PowerShell / Windows Terminal)
 
 ```powershell
-# Verify Java 21+ and Gradle
+# Verifikasi Java 21+ dan Gradle
 java -version
 gradle -version
 
-# Run JUnit 5 test suite
-gradle clean test
+# Jalankan build dan seluruh suite pengujian JUnit 5
+gradle clean build test --console=plain
 
-# Run the game (Windows Terminal recommended for best ANSI & Unicode rendering)
+# Jalankan game (otomatis membuka konsol terminal atau jendela emulator Swing 148x42 dengan font JetBrainsMono NF Thin)
 gradle run --console=plain
 ```
 
-### Optional CLI Flags
+> **Alternatif (Distribusi Langsung):** Anda juga dapat membangun paket distribusi dengan `gradle installDist` lalu menjalankan `.\build\install\RPG_Terminal\bin\RPG_Terminal.bat` (Windows) atau `./build/install/RPG_Terminal/bin/RPG_Terminal` (Linux/macOS).
 
-Pass flags using Gradle's `--args`:
+### Flag CLI Opsional
+
+Kirimkan flag melalui `--args` pada Gradle:
 
 ```bash
-# Start in Plain ASCII fallback mode
+# Mulai dalam mode fallback Plain ASCII
 gradle run --console=plain --args="--ascii"
 
-# Start in Unicode Half-Block mode
+# Mulai dalam mode Unicode Half-Block
 gradle run --console=plain --args="--half-block"
 
-# Lock difficulty to fixed Easy, Normal, or Hard
-gradle run --console=plain --args="--fixed-normal"
+# Kunci tingkat kesulitan (mis. Normal, Hard, Extreme, atau Apollyon)
+gradle run --console=plain --args="--fixed-extreme"
+gradle run --console=plain --args="--fixed-apollyon"
+
+# Jalankan tanpa suara (mute SFX)
+gradle run --console=plain --args="--mute"
 ```
 
-## Controls
+## Kontrol
 
-| Key | Action |
+| Tombol | Aksi |
 | :--- | :--- |
-| `W / A / S / D` or Arrow Keys | Move on exploration map |
-| `1` – `5` | Select menu / combat / ability / item option |
-| `Enter` | Confirm |
-| `Esc` | Back / Cancel |
-| `I` | Open / Close Inventory |
-| `V` | Save Game |
-| `M` | Cycle Rendering Mode (`Colored Blocks` / `Half-Blocks` / `Plain ASCII`) |
-| `F` | Cycle Difficulty Mode (`ADAPTIVE` / `FIXED_EASY` / `FIXED_NORMAL` / `FIXED_HARD`) |
-| `Q` | Quit safely and restore terminal state |
+| `W / A / S / D` atau Tombol Panah | Bergerak di peta eksplorasi |
+| `1` – `9` | Pilih opsi menu / pertarungan / pakai item / *equip* senjata & armor |
+| `Space` / `Enter` | Kunci *Strike Timing Meter* / lakukan *Parry* / Konfirmasi |
+| `Esc` | Kembali / Batal |
+| `I` | Buka / Tutup Inventaris & Perlengkapan |
+| `V` | Simpan Permainan |
+| `M` | Ganti Mode Rendering (`Colored Blocks` / `Half-Blocks` / `Plain ASCII`) |
+| `F` | Ganti Mode Kesulitan (`ADAPTIVE` / `FIXED_*` hingga `FIXED_APOLLYON`) |
+| `N` | Nyalakan / Matikan Efek Suara (SFX ON/OFF) |
+| `Q` | Keluar dengan aman dan pulihkan kondisi terminal |
 
-## Project Structure
+## Struktur Proyek
 
 ```text
 src/
 ├── main/
 │   ├── java/com/adaptiverpg/
 │   │   ├── Main.java
-│   │   ├── engine/      # GameEngine, GameLoop, GameState, WorldMap, SaveManager, GameConfig
-│   │   ├── renderer/    # TerminalRenderer, ScreenBuffer, Sprite, SpriteLoader, ColorPalette, RenderMode
-│   │   ├── entities/    # Entity, Player, Enemy, enemies/{Goblin, Orc, Skeleton, EnemyFactory}
+│   │   ├── audio/       # SoundManager (sintesis chiptune 8-bit prosedural)
+│   │   ├── engine/      # GameEngine, GameLoop, GameState, WorldMap (2 stage), SaveManager, GameConfig
+│   │   ├── renderer/    # TerminalRenderer (148x42 + JetBrainsMono NF Thin), ScreenBuffer, Sprite, SpriteLoader, ColorPalette
+│   │   ├── entities/    # Entity, Player, Enemy, enemies/{Goblin, Orc, Skeleton, Cerberus, Medusa, Hydra, Chimera, Cyclops, Minotaur, EnemyFactory}
 │   │   ├── combat/      # CombatEngine, CombatAction, CombatResult, DamageCalculator, Ability, AbilityCatalog
 │   │   ├── inventory/   # Inventory, Item, Potion, Weapon, Armor
-│   │   ├── ai/          # EnemyAI, EnemyDecisionPolicy, EnemyIntent, PlayerTendencyTracker
-│   │   ├── analytics/   # PlayerTelemetry, EncounterTelemetry, FeatureExtractor, BayesianEstimator, PlayerSkillModel, DifficultyController, DifficultyProfile
+│   │   ├── ai/          # EnemyAI (termasuk MythicBossPolicy), EnemyDecisionPolicy, EnemyIntent, PlayerTendencyTracker
+│   │   ├── analytics/   # PlayerTelemetry, EncounterTelemetry, FeatureExtractor, BayesianEstimator, DifficultyTier (8 tier), DifficultyController
 │   │   └── input/       # InputHandler, InputAction
-│   └── resources/sprites/
+│   └── resources/sprites/  # hero, goblin, orc, skeleton (16x14) & 6 bos mitologi (20x15)
 └── test/java/com/adaptiverpg/
     ├── combat/          # CombatEngineTest
     ├── analytics/       # BayesianEstimatorTest, DifficultyControllerTest
     ├── ai/              # EnemyAITest
-    ├── renderer/        # RendererTest (headless DefaultVirtualTerminal)
+    ├── renderer/        # RendererTest
     └── integration/     # GameIntegrationTest
 docs/
 ├── ARCHITECTURE.md
 └── STATISTICAL_MODEL.md
 ```
 
-## Documentation
+## Dokumentasi
 
-- [Architecture Documentation](docs/ARCHITECTURE.md)
-- [Bayesian Statistical Model & Calibration Guide](docs/STATISTICAL_MODEL.md)
+- [Dokumentasi Arsitektur](docs/ARCHITECTURE.md)
+- [Model Statistik Bayesian & Panduan Kalibrasi](docs/STATISTICAL_MODEL.md)

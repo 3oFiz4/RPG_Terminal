@@ -79,6 +79,16 @@ public final class Inventory {
         return Collections.unmodifiableList(result);
     }
 
+    public List<Slot> getGearItems() {
+        List<Slot> result = new ArrayList<>();
+        for (Slot slot : slots.values()) {
+            if (slot.item() instanceof Weapon || slot.item() instanceof Armor) {
+                result.add(slot);
+            }
+        }
+        return Collections.unmodifiableList(result);
+    }
+
     public boolean isEmpty() {
         return slots.isEmpty();
     }

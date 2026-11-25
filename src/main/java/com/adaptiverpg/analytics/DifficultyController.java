@@ -32,7 +32,9 @@ public final class DifficultyController {
         return switch (m) {
             case FIXED_EASY -> 0.80;
             case FIXED_NORMAL, ADAPTIVE -> 1.00;
-            case FIXED_HARD -> 1.30;
+            case FIXED_HARD -> 1.35;
+            case FIXED_EXTREME -> 1.75;
+            case FIXED_APOLLYON -> 2.30;
         };
     }
 
@@ -84,8 +86,17 @@ public final class DifficultyController {
         }
 
         double expectedSkill = skillModel.getExpectedSkillScore(); // [0.0, 1.0]
-        double targetScalar = config.getMinDifficultyScale()
-            + expectedSkill * (config.getMaxDifficultyScale() - config.getMinDifficultyScale());
+        double minScale = config.getMinDifficultyScale();
+        double maxScale = config.getMaxDifficultyScale();
+        double targetScalar;
+        if (maxScale > 1.50) {
+            double midScale = Math.min(maxScale, Math.max(minScale, 1.05));
+            targetScalar = expectedSkill <= 0.5
+                ? minScale + (expectedSkill / 0.5) * (midScale - minScale)
+                : midScale + ((expectedSkill - 0.5) / 0.5) * (maxScale - midScale);
+        } else {
+            targetScalar = minScale + expectedSkill * (maxScale - minScale);
+        }
 
         double delta = targetScalar - currentScalar;
         double requiredBand = config.getHysteresisBand();
