@@ -127,11 +127,15 @@ class GameIntegrationTest {
             engine.renderToBuffer(renderer.getBuffer());
             assertTrue(renderer.render() > 0);
 
-            // Combat with interactive timing bar + projectile + popup overlays
+            // Combat with multi-stage timing bar + parry slider + projectile + popup overlays
             engine.beginEncounter(new Goblin());
-            engine.getCombatVisual().setTimingBar(true, 0.5, "STRIKE TIMING!");
+            engine.getCombatVisual().setTimingBar(true, 0.5, 0.45, 0.10, 2, 3, new int[]{1, 0, 0}, "MULTI-STRIKE!");
+            engine.renderToBuffer(renderer.getBuffer());
+            assertTrue(renderer.render() > 0);
+            engine.getCombatVisual().setTimingBar(false, 0.5, null);
+            engine.getCombatVisual().setParryWindow(true, 0.55, 0.55, 0.10, "PARRY NOW!");
             engine.getCombatVisual().setProjectile(">>> SLASH! >>>", 0.5, ColorPalette.HIGHLIGHT);
-            engine.getCombatVisual().setEnemyPopup("PERFECT! -28", ColorPalette.HIGHLIGHT);
+            engine.getCombatVisual().setEnemyPopup("PERFECT! (3/3) -34", ColorPalette.HIGHLIGHT);
             engine.renderToBuffer(renderer.getBuffer());
             assertTrue(renderer.render() > 0);
         }

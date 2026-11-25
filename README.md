@@ -9,9 +9,9 @@ RPG berbasis terminal dengan sistem pertarungan bergiliran interaktif (*interact
   - **Stage 1 — Verdant Pixel Meadow**: Padang rumput *pixelated* multi-warna, dinding batu berbayang, Kuil Penyembuh (`+`), Peti Harta (`T`), Kamp Musuh (`E`), bos **Cerberus** & **Medusa**, serta Portal (`>`) menuju Stage 2.
   - **Stage 2 — Tartarus Obsidian Labyrinth**: Labirin batu obsidian dengan rumput terkutuk, peti harta langka, bos **Hydra**, **Chimera**, **Cyclops**, dan takhta Final Boss **Minotaur** (`X`).
 - **6 Bos Mitologi**: Hadapi **Cerberus**, **Medusa**, **Hydra**, **Chimera**, **Cyclops**, dan Final Boss **Minotaur (Lord of the Labyrinth)**, masing-masing dengan sprite 20x15 unik, taktik AI adaptif, dan drop perlengkapan legendaris.
-- **Pertarungan Interaktif (*Timed Strike & Parry*)**:
-  - **Strike Timing Meter**: Tekan `[SPACE]` atau `[ENTER]` tepat di tengah meteran untuk serangan **PERFECT! (1.50x + Critical Terjamin)** atau **GREAT! (1.25x)**.
-  - **Reactive Parry**: Tekan `[SPACE]` saat musuh bersiap menyerang balik untuk melakukan **PARRY** (-40% damage masuk).
+- **Pertarungan Interaktif Multi-Tahap (*Bayesian-Scaled Strike & Parry*)**:
+  - **Multi-Stage Strike Sliders**: Serangan memunculkan **1 hingga 4 slider berurutan** dengan posisi zona **KUNING (Yellow Bar)** yang berpindah-pindah. Kecepatan slider, jumlah tahap, dan lebar zona kuning menyesuaikan secara dinamis dengan estimasi Bayesian (semakin tinggi tier menuju *Apollyon*, semakin cepat dan sempit!). Jika **semua tahap mengenai zona Kuning**, serangan menjadi **PERFECT ATTACK!** (`1.50x–1.65x` + Critical Terjamin).
+  - **Reactive Parry Slider**: Saat musuh menyerang balik, kursor *Parry* melintas cepat — tekan `[SPACE]` tepat di atas **zona Kuning** untuk melakukan **PARRY** (-40% damage masuk). Kecepatan dan lebar zona *Parry* juga mengikuti tingkat kesulitan Bayesian.
   - **Animasi Pertarungan**: Gerakan *lunge*, proyektil tebasan / bola api, *hit flash*, dan popup damage melayang.
 - **Inferensi Bayesian Cerdas & 8 Tingkat Kesulitan**:
   - Menganalisis efisiensi damage, efisiensi sumber daya, adaptasi taktik, konsistensi, serta **kecepatan keputusan menyerang** (*Decision Pace*).

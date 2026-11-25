@@ -103,6 +103,18 @@ public final class SoundManager {
         });
     }
 
+    public void playStrikeStageHit(int stageIndex, boolean matchedYellow) {
+        playAsync(() -> {
+            if (matchedYellow) {
+                double[] scale = {523.25, 659.25, 783.99, 1046.50};
+                double freq = scale[Math.min(scale.length - 1, Math.max(0, stageIndex))];
+                playTone(freq, 55, 0.22, Wave.SQUARE);
+            } else {
+                playTone(196.00, 45, 0.14, Wave.TRIANGLE);
+            }
+        });
+    }
+
     public void playEnemyHit() {
         playAsync(() -> {
             playSweep(210, 90, 90, 0.25, Wave.SQUARE);

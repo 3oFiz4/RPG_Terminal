@@ -1,20 +1,23 @@
 package com.adaptiverpg.engine;
 
+import com.adaptiverpg.analytics.DifficultyProfile;
 import com.adaptiverpg.combat.CombatAction;
 import com.adaptiverpg.combat.CombatEngine;
 import com.adaptiverpg.combat.CombatResult;
 import com.adaptiverpg.input.InputAction;
 import com.adaptiverpg.input.InputHandler;
 import com.adaptiverpg.renderer.ColorPalette;
+import com.adaptiverpg.renderer.RenderMode;
 import com.adaptiverpg.renderer.TerminalRenderer;
 import com.googlecode.lanterna.TextColor;
 
 import java.io.IOException;
 import java.util.Objects;
+import java.util.Random;
 
 /**
- * Event-driven turn-based game loop with interactive strike timing,
- * reactive parry windows, multi-frame combat animations, and sound cues.
+ * Event-driven turn-based game loop with Bayesian-scaled multi-stage strike sliders,
+ * reactive parry sliders, multi-frame combat animations, and sound cues.
  */
 public final class GameLoop {
 
@@ -23,6 +26,7 @@ public final class GameLoop {
     private final GameEngine engine;
     private final TerminalRenderer renderer;
     private final InputHandler inputHandler;
+    private final Random random = new Random();
 
     public GameLoop(GameEngine engine, TerminalRenderer renderer, InputHandler inputHandler) {
         this.engine = Objects.requireNonNull(engine);
@@ -66,7 +70,8 @@ public final class GameLoop {
         int levelBefore = engine.getPlayer().getLevel();
         engine.closeCombatSubMenu();
 
-        TimingResult timing = runStrikeTimingMiniGame(action);
+        DifficultyProfile profile = engine.getDifficultyController().getCurrentProfile();
+        TimingResult timing = runStrikeTimingMiniGame(action, profile);
         CombatEngine.PlayerPhaseOutcome playerPhase = engine.executeInteractivePlayerPhase(
             action,
             timing.multiplier(),
@@ -83,7 +88,7 @@ public final class GameLoop {
                 engine.pushLog("LEVEL UP! Hero reached Lv." + engine.getPlayer().getLevel() + "! HP & MP restored!");
             }
         } else {
-            boolean parried = runParryWindow();
+            boolean parried = runParryWindow(profile);
             finalResult = engine.executeInteractiveEnemyPhase(playerPhase, parried);
             animateEnemyAttack(finalResult, parried);
         }
@@ -92,80 +97,108 @@ public final class GameLoop {
         engine.finalizeInteractiveTurn(action, finalResult, reactionMs);
     }
 
-    private TimingResult runStrikeTimingMiniGame(CombatAction action) throws IOException {
-        drainInputQueue();
+    private TimingResult runStrikeTimingMiniGame(CombatAction action, DifficultyProfile profile) throws IOException {
         GameEngine.CombatVisualState visual = engine.getCombatVisual();
-        String title = "fireball".equals(action.getAbilityId())
-            ? "CHANNEL FIREBALL! Press [SPACE] or [ENTER]!"
-            : "STRIKE TIMING! Press [SPACE] or [ENTER]!";
+        int totalStages = profile.getAttackSliderCount(action, engine.getActiveEnemy().isBoss());
+        double baseSpeed = profile.getAttackSliderSpeedMultiplier();
+        double yellowHalfWidth = profile.getYellowZoneHalfWidth();
+        int[] stageResults = new int[totalStages];
+        int yellowHits = 0;
 
-        long startMs = System.currentTimeMillis();
-        long maxMs = 2200L;
-        double cursor = 0.0;
+        String titlePrefix = "fireball".equals(action.getAbilityId()) ? "CHANNEL FIREBALL" : "MULTI-STRIKE";
+        String title = titlePrefix + " [" + profile.getTier().getDisplayName() + "] - Match ALL YELLOW bars!";
 
-        while (true) {
-            long elapsed = System.currentTimeMillis() - startMs;
-            if (elapsed >= maxMs) {
-                cursor = 0.5;
-                break;
+        for (int stage = 0; stage < totalStages && engine.isRunning(); stage++) {
+            drainInputQueue();
+            double targetCenter = (stage == 0) ? 0.50 : (0.26 + random.nextDouble() * 0.48);
+            double stageSpeed = baseSpeed * (1.0 + stage * 0.14);
+            double halfCycleMs = Math.max(260.0, 920.0 / stageSpeed);
+
+            long startMs = System.currentTimeMillis();
+            long maxMs = 2400L;
+            double cursor = 0.0;
+            boolean lockedByPlayer = false;
+
+            while (true) {
+                long elapsed = System.currentTimeMillis() - startMs;
+                if (elapsed >= maxMs) {
+                    cursor = 0.0;
+                    break;
+                }
+                double cycle = (elapsed / halfCycleMs) % 2.0;
+                cursor = cycle <= 1.0 ? cycle : (2.0 - cycle);
+
+                visual.setTimingBar(true, cursor, targetCenter, yellowHalfWidth, stage + 1, totalStages, stageResults, title);
+                renderFrame();
+
+                InputAction polled = inputHandler.pollNextAction();
+                if (polled == InputAction.TIMED_ACTION || polled == InputAction.CONFIRM) {
+                    lockedByPlayer = true;
+                    break;
+                }
+                if (polled == InputAction.QUIT) {
+                    engine.handleInput(InputAction.QUIT);
+                    break;
+                }
+                sleepQuietly(22L);
             }
-            double cycle = (elapsed / 850.0) % 2.0;
-            cursor = cycle <= 1.0 ? cycle : (2.0 - cycle);
 
-            visual.setTimingBar(true, cursor, title);
+            boolean matchedYellow = lockedByPlayer && Math.abs(cursor - targetCenter) <= yellowHalfWidth;
+            stageResults[stage] = matchedYellow ? 1 : -1;
+            if (matchedYellow) {
+                yellowHits++;
+            }
+            engine.getSoundManager().playStrikeStageHit(stage, matchedYellow);
+
+            visual.setTimingBar(true, cursor, targetCenter, yellowHalfWidth, stage + 1, totalStages, stageResults, title);
             renderFrame();
+            sleepQuietly(120L);
+        }
 
-            InputAction polled = inputHandler.pollNextAction();
-            if (polled == InputAction.TIMED_ACTION || polled == InputAction.CONFIRM) {
-                break;
-            }
-            if (polled == InputAction.QUIT) {
-                engine.handleInput(InputAction.QUIT);
-                break;
-            }
-            sleepQuietly(28L);
-        }
-        visual.setTimingBar(false, cursor, null);
+        visual.setTimingBar(false, 0.5, 0.5, yellowHalfWidth, 1, 1, null, null);
 
-        double dist = Math.abs(cursor - 0.5);
-        if (dist <= 0.08) {
-            return new TimingResult(1.50, true, "PERFECT!", ColorPalette.HIGHLIGHT);
+        if (yellowHits == totalStages) {
+            double perfectMult = 1.50 + (totalStages >= 3 ? 0.15 : 0.0);
+            return new TimingResult(perfectMult, true, "PERFECT! (" + yellowHits + "/" + totalStages + ")", ColorPalette.HIGHLIGHT);
         }
-        if (dist <= 0.20) {
-            return new TimingResult(1.25, false, "GREAT!", ColorPalette.SUCCESS);
+        if (yellowHits > 0) {
+            double ratio = (double) yellowHits / totalStages;
+            double mult = 0.95 + (ratio * 0.35);
+            String rank = ratio >= 0.5 ? "GREAT!" : "GOOD";
+            return new TimingResult(mult, false, rank + " (" + yellowHits + "/" + totalStages + ")", ColorPalette.SUCCESS);
         }
-        if (dist <= 0.36) {
-            return new TimingResult(1.00, false, "GOOD", ColorPalette.BORDER);
-        }
-        return new TimingResult(0.80, false, "GLANCING", ColorPalette.MUTED);
+        return new TimingResult(0.75, false, "MISS! (0/" + totalStages + ")", ColorPalette.DANGER);
     }
 
-    private boolean runParryWindow() throws IOException {
+    private boolean runParryWindow(DifficultyProfile profile) throws IOException {
         drainInputQueue();
         GameEngine.CombatVisualState visual = engine.getCombatVisual();
-        String prompt = "!! " + engine.getActiveEnemy().getName() + " lunges! Press [SPACE] to PARRY! !!";
+        long sweepMs = profile.getParrySweepDurationMs();
+        double targetCenter = 0.42 + random.nextDouble() * 0.34;
+        double yellowHalf = profile.getParryYellowHalfWidth();
+        String prompt = "!! " + engine.getActiveEnemy().getName() + " attacks! Hit [SPACE] on YELLOW to PARRY! !!";
+
         long startMs = System.currentTimeMillis();
-        long windowMs = 680L;
         boolean parried = false;
 
         while (true) {
             long elapsed = System.currentTimeMillis() - startMs;
-            if (elapsed >= windowMs) {
+            if (elapsed >= sweepMs) {
                 break;
             }
-            double remaining = 1.0 - ((double) elapsed / windowMs);
-            visual.setParryWindow(true, remaining, prompt);
+            double cursor = (double) elapsed / sweepMs;
+            visual.setParryWindow(true, cursor, targetCenter, yellowHalf, prompt);
             renderFrame();
 
             InputAction polled = inputHandler.pollNextAction();
             if (polled == InputAction.TIMED_ACTION || polled == InputAction.CONFIRM) {
-                parried = true;
+                parried = Math.abs(cursor - targetCenter) <= yellowHalf;
                 break;
             }
-            sleepQuietly(26L);
+            sleepQuietly(20L);
         }
 
-        visual.setParryWindow(false, 0.0, null);
+        visual.setParryWindow(false, 0.0, targetCenter, yellowHalf, null);
         return parried;
     }
 
@@ -176,7 +209,7 @@ public final class GameLoop {
     ) throws IOException {
         GameEngine.CombatVisualState visual = engine.getCombatVisual();
         boolean isFireball = "fireball".equals(action.getAbilityId());
-        boolean ascii = engine.getRenderMode() == com.adaptiverpg.renderer.RenderMode.PLAIN_ASCII;
+        boolean ascii = engine.getRenderMode() == RenderMode.PLAIN_ASCII;
         String fxText = isFireball
             ? (ascii ? "((***FIRE***))" : "(( \uF06D\uF06D FIREBALL \uF06D\uF06D ))")
             : (ascii ? ">>> SLASH! >>>" : "\uF0E7 >>> SLASH! >>> \uF0E7");

@@ -70,10 +70,17 @@ public final class GameEngine {
         private TextColor enemyPopupColor = ColorPalette.HIGHLIGHT;
         private boolean timingBarActive;
         private double timingCursor;
-        private String timingLabel = "STRIKE TIMING! Press [SPACE] or [ENTER]!";
+        private double timingTargetCenter = 0.5;
+        private double timingYellowHalfWidth = 0.11;
+        private int timingStage = 1;
+        private int timingTotalStages = 1;
+        private int[] timingStageResults = new int[0]; // 0 = pending, 1 = yellow hit, -1 = miss
+        private String timingLabel = "STRIKE TIMING! Match the YELLOW bar!";
         private boolean parryWindowActive;
         private double parryProgress;
-        private String parryPrompt = "INCOMING ATTACK! Press [SPACE] to PARRY!";
+        private double parryTargetCenter = 0.55;
+        private double parryYellowHalfWidth = 0.12;
+        private String parryPrompt = "INCOMING ATTACK! Press [SPACE] on YELLOW!";
 
         public void reset() {
             this.heroOffsetX = 0;
@@ -86,8 +93,15 @@ public final class GameEngine {
             this.enemyPopup = null;
             this.timingBarActive = false;
             this.timingCursor = 0.5;
+            this.timingTargetCenter = 0.5;
+            this.timingYellowHalfWidth = 0.11;
+            this.timingStage = 1;
+            this.timingTotalStages = 1;
+            this.timingStageResults = new int[0];
             this.parryWindowActive = false;
             this.parryProgress = 0.0;
+            this.parryTargetCenter = 0.55;
+            this.parryYellowHalfWidth = 0.12;
         }
 
         public void setHeroOffsetX(int offset) { this.heroOffsetX = offset; }
@@ -109,15 +123,43 @@ public final class GameEngine {
             this.enemyPopupColor = color != null ? color : ColorPalette.HIGHLIGHT;
         }
         public void setTimingBar(boolean active, double cursor, String label) {
+            setTimingBar(active, cursor, 0.5, 0.11, 1, 1, null, label);
+        }
+        public void setTimingBar(
+            boolean active,
+            double cursor,
+            double targetCenter,
+            double yellowHalfWidth,
+            int stage,
+            int totalStages,
+            int[] stageResults,
+            String label
+        ) {
             this.timingBarActive = active;
             this.timingCursor = Math.max(0.0, Math.min(1.0, cursor));
+            this.timingTargetCenter = Math.max(0.15, Math.min(0.85, targetCenter));
+            this.timingYellowHalfWidth = Math.max(0.05, Math.min(0.25, yellowHalfWidth));
+            this.timingStage = Math.max(1, stage);
+            this.timingTotalStages = Math.max(1, totalStages);
+            this.timingStageResults = stageResults != null ? stageResults.clone() : new int[0];
             if (label != null) {
                 this.timingLabel = label;
             }
         }
         public void setParryWindow(boolean active, double progress, String prompt) {
+            setParryWindow(active, progress, 0.55, 0.12, prompt);
+        }
+        public void setParryWindow(
+            boolean active,
+            double progress,
+            double targetCenter,
+            double yellowHalfWidth,
+            String prompt
+        ) {
             this.parryWindowActive = active;
             this.parryProgress = Math.max(0.0, Math.min(1.0, progress));
+            this.parryTargetCenter = Math.max(0.20, Math.min(0.85, targetCenter));
+            this.parryYellowHalfWidth = Math.max(0.05, Math.min(0.25, yellowHalfWidth));
             if (prompt != null) {
                 this.parryPrompt = prompt;
             }
@@ -1169,20 +1211,49 @@ public final class GameEngine {
     }
 
     private void renderTimingBarOverlay(ScreenBuffer buffer, int w, int y) {
-        int barLen = Math.min(54, Math.max(24, w - 24));
+        int barLen = Math.min(58, Math.max(26, w - 24));
         int boxW = barLen + 6;
         int boxX = Math.max(2, (w - boxW) / 2);
-        int boxY = Math.max(2, y - 3);
-        buffer.fillRect(boxX, boxY, boxW, 4, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-        buffer.drawStyledBox(boxX, boxY, boxW, 4, combatVisual.timingLabel, ColorPalette.HIGHLIGHT, renderMode);
+        int boxY = Math.max(2, y - 4);
+        buffer.fillRect(boxX, boxY, boxW, 5, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(boxX, boxY, boxW, 5, combatVisual.timingLabel, ColorPalette.HIGHLIGHT, renderMode);
+
+        // Stage progress row (e.g. Stage 2/3  [OK] [>>] [..])
+        StringBuilder stageText = new StringBuilder();
+        stageText.append("Stage ").append(combatVisual.timingStage).append("/").append(combatVisual.timingTotalStages).append("  ");
+        int infoX = boxX + 3;
+        buffer.drawText(infoX, boxY + 1, stageText.toString(), ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
+        int dotX = infoX + stageText.length();
+        for (int s = 0; s < combatVisual.timingTotalStages; s++) {
+            int res = s < combatVisual.timingStageResults.length ? combatVisual.timingStageResults[s] : 0;
+            String badge;
+            TextColor col;
+            if (res > 0) {
+                badge = "[Y]";
+                col = ColorPalette.HIGHLIGHT;
+            } else if (res < 0) {
+                badge = "[X]";
+                col = ColorPalette.DANGER;
+            } else if (s + 1 == combatVisual.timingStage) {
+                badge = "[>]";
+                col = ColorPalette.FG_DEFAULT;
+            } else {
+                badge = "[ ]";
+                col = ColorPalette.MUTED;
+            }
+            buffer.drawText(dotX, boxY + 1, badge + " ", col, ColorPalette.BG_DEFAULT);
+            dotX += 4;
+        }
 
         int barX = boxX + 3;
-        int barY = boxY + 2;
+        int barY = boxY + 3;
         int cursorIdx = Math.min(barLen - 1, Math.max(0, (int) Math.round(combatVisual.timingCursor * (barLen - 1))));
+        double halfYellow = combatVisual.timingYellowHalfWidth;
+        double target = combatVisual.timingTargetCenter;
 
         for (int i = 0; i < barLen; i++) {
             double norm = (double) i / Math.max(1, barLen - 1);
-            double dist = Math.abs(norm - 0.5) * 2.0;
+            double dist = Math.abs(norm - target);
             char ch;
             TextColor fg;
             TextColor bg = ColorPalette.BG_DEFAULT;
@@ -1191,17 +1262,19 @@ public final class GameEngine {
                 ch = renderMode == RenderMode.PLAIN_ASCII ? 'V' : '\u25C6';
                 fg = ColorPalette.FG_DEFAULT;
                 bg = ColorPalette.DANGER;
-            } else if (dist <= 0.14) {
-                ch = '*';
-                fg = ColorPalette.HIGHLIGHT;
+            } else if (dist <= halfYellow) {
+                ch = dist <= halfYellow * 0.35 ? '*' : ' ';
+                fg = ColorPalette.BG_DEFAULT;
                 bg = ColorPalette.HIGHLIGHT;
-                if (renderMode != RenderMode.PLAIN_ASCII) {
-                    fg = ColorPalette.BG_DEFAULT;
+                if (renderMode == RenderMode.PLAIN_ASCII) {
+                    ch = 'Y';
+                    fg = ColorPalette.HIGHLIGHT;
+                    bg = ColorPalette.BG_DEFAULT;
                 }
-            } else if (dist <= 0.38) {
+            } else if (dist <= halfYellow * 2.1) {
                 ch = renderMode == RenderMode.PLAIN_ASCII ? '=' : '\u2593';
                 fg = ColorPalette.SUCCESS;
-            } else if (dist <= 0.66) {
+            } else if (dist <= halfYellow * 3.4) {
                 ch = renderMode == RenderMode.PLAIN_ASCII ? '-' : '\u2592';
                 fg = ColorPalette.BORDER;
             } else {
@@ -1213,18 +1286,43 @@ public final class GameEngine {
     }
 
     private void renderParryOverlay(ScreenBuffer buffer, int w, int y) {
-        int barLen = Math.min(48, Math.max(22, w - 24));
+        int barLen = Math.min(52, Math.max(24, w - 24));
         int boxW = barLen + 6;
         int boxX = Math.max(2, (w - boxW) / 2);
-        int boxY = Math.max(2, y - 3);
-        buffer.fillRect(boxX, boxY, boxW, 3, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-        buffer.drawStyledBox(boxX, boxY, boxW, 3, combatVisual.parryPrompt, ColorPalette.DANGER, renderMode);
+        int boxY = Math.max(2, y - 4);
+        buffer.fillRect(boxX, boxY, boxW, 4, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(boxX, boxY, boxW, 4, combatVisual.parryPrompt, ColorPalette.DANGER, renderMode);
 
-        int filled = (int) Math.round(combatVisual.parryProgress * barLen);
+        int barX = boxX + 3;
+        int barY = boxY + 2;
+        int cursorIdx = Math.min(barLen - 1, Math.max(0, (int) Math.round(combatVisual.parryProgress * (barLen - 1))));
+        double halfYellow = combatVisual.parryYellowHalfWidth;
+        double target = combatVisual.parryTargetCenter;
+
         for (int i = 0; i < barLen; i++) {
-            boolean active = i < filled;
-            char ch = renderMode == RenderMode.PLAIN_ASCII ? (active ? '#' : '-') : (active ? '\u2588' : '\u2591');
-            buffer.setCell(boxX + 3 + i, boxY + 1, ch, active ? ColorPalette.HIGHLIGHT : ColorPalette.STONE_DARK, ColorPalette.BG_DEFAULT);
+            double norm = (double) i / Math.max(1, barLen - 1);
+            double dist = Math.abs(norm - target);
+            char ch;
+            TextColor fg;
+            TextColor bg = ColorPalette.BG_DEFAULT;
+
+            if (i == cursorIdx) {
+                ch = renderMode == RenderMode.PLAIN_ASCII ? 'V' : '\u25C6';
+                fg = ColorPalette.FG_DEFAULT;
+                bg = ColorPalette.DANGER;
+            } else if (dist <= halfYellow) {
+                ch = renderMode == RenderMode.PLAIN_ASCII ? 'P' : '\uF132';
+                fg = ColorPalette.BG_DEFAULT;
+                bg = ColorPalette.HIGHLIGHT;
+                if (renderMode == RenderMode.PLAIN_ASCII) {
+                    fg = ColorPalette.HIGHLIGHT;
+                    bg = ColorPalette.BG_DEFAULT;
+                }
+            } else {
+                ch = renderMode == RenderMode.PLAIN_ASCII ? '-' : '\u2591';
+                fg = ColorPalette.STONE_DARK;
+            }
+            buffer.setCell(barX + i, barY, ch, fg, bg);
         }
     }
 

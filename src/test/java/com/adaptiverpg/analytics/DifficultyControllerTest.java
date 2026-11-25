@@ -1,5 +1,6 @@
 package com.adaptiverpg.analytics;
 
+import com.adaptiverpg.combat.CombatAction;
 import com.adaptiverpg.engine.GameConfig;
 import org.junit.jupiter.api.Test;
 
@@ -90,5 +91,25 @@ class DifficultyControllerTest {
         );
         controller.update(beginner);
         assertEquals(fixed, controller.getCurrentScalar(), 1e-9);
+    }
+
+    @Test
+    void bayesianDifficultyScalesMultiStageSlidersAndParryTightness() {
+        DifficultyProfile noob = DifficultyProfile.fromScalar(0.65);
+        DifficultyProfile skilled = DifficultyProfile.fromScalar(1.00);
+        DifficultyProfile apollyon = DifficultyProfile.fromScalar(2.30);
+
+        assertTrue(noob.getAttackSliderSpeedMultiplier() < skilled.getAttackSliderSpeedMultiplier());
+        assertTrue(skilled.getAttackSliderSpeedMultiplier() < apollyon.getAttackSliderSpeedMultiplier());
+
+        CombatAction attack = CombatAction.attack();
+        CombatAction fireball = CombatAction.ability("fireball");
+        assertEquals(1, noob.getAttackSliderCount(attack, false));
+        assertEquals(2, skilled.getAttackSliderCount(attack, false));
+        assertTrue(apollyon.getAttackSliderCount(fireball, true) >= 3);
+
+        assertTrue(noob.getYellowZoneHalfWidth() > apollyon.getYellowZoneHalfWidth());
+        assertTrue(noob.getParrySweepDurationMs() > apollyon.getParrySweepDurationMs());
+        assertTrue(noob.getParryYellowHalfWidth() > apollyon.getParryYellowHalfWidth());
     }
 }

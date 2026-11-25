@@ -1,10 +1,12 @@
 package com.adaptiverpg.analytics;
 
+import com.adaptiverpg.combat.CombatAction;
+import com.adaptiverpg.combat.CombatActionType;
 import com.adaptiverpg.entities.Enemy;
 
 /**
- * Multi-dimensional difficulty profile applied to enemies across 8 tiers (Noob .. Apollyon).
- * Scales tactical intelligence, aggression, damage, defense, and vitality at extreme tiers.
+ * Multi-dimensional difficulty profile applied to enemies and interactive combat timing
+ * across 8 Bayesian tiers (Noob .. Apollyon).
  */
 public record DifficultyProfile(
     double scalarLevel,
@@ -17,9 +19,64 @@ public record DifficultyProfile(
         return DifficultyTier.fromScalar(scalarLevel);
     }
 
+    public double getNormalizedDifficulty() {
+        return Math.max(0.0, Math.min(1.0, (scalarLevel - 0.65) / (2.30 - 0.65)));
+    }
+
     public double getHpMultiplier() {
-        double norm = Math.max(0.0, Math.min(1.0, (scalarLevel - 0.65) / (2.30 - 0.65)));
-        return 0.85 + (norm * 0.95); // 0.85x at Noob .. 1.80x at Apollyon
+        return 0.85 + (getNormalizedDifficulty() * 0.95); // 0.85x at Noob .. 1.80x at Apollyon
+    }
+
+    /**
+     * Slider oscillation speed multiplier driven by Bayesian skill difficulty.
+     * Noob (~0.75x) is calm; Apollyon (~2.65x) requires razor-sharp reflexes.
+     */
+    public double getAttackSliderSpeedMultiplier() {
+        return 0.75 + (getNormalizedDifficulty() * 1.90);
+    }
+
+    /**
+     * Number of sequential timing sliders spawned for an offensive attack.
+     * Scales from 1 at Noob/Amateur up to 3-4 at Demonic/Apollyon.
+     */
+    public int getAttackSliderCount(CombatAction action, boolean isBoss) {
+        int base;
+        if (scalarLevel < 0.95) {
+            base = 1;
+        } else if (scalarLevel < 1.45) {
+            base = 2;
+        } else {
+            base = 3;
+        }
+        boolean heavySkill = action != null
+            && action.getType() == CombatActionType.ABILITY
+            && ("power_strike".equals(action.getAbilityId()) || "fireball".equals(action.getAbilityId()));
+        if ((heavySkill || isBoss) && scalarLevel >= 1.75) {
+            base = Math.min(4, base + 1);
+        }
+        return base;
+    }
+
+    /**
+     * Half-width (in normalized [0..1] bar space) of the Yellow Perfect zone for attack sliders.
+     */
+    public double getYellowZoneHalfWidth() {
+        return 0.13 - (getNormalizedDifficulty() * 0.06); // 0.13 (26% bar) .. 0.07 (14% bar)
+    }
+
+    /**
+     * Total single-sweep duration in milliseconds for the interactive Parry slider.
+     * Tighter at higher Bayesian difficulties.
+     */
+    public long getParrySweepDurationMs() {
+        return Math.round(920.0 - (getNormalizedDifficulty() * 520.0)); // 920ms .. 400ms
+    }
+
+    /**
+     * Half-width (in normalized [0..1] bar space) of the Yellow Parry sweet spot.
+     */
+    public double getParryYellowHalfWidth() {
+        return 0.16 - (getNormalizedDifficulty() * 0.085); // 0.16 .. 0.075
     }
 
     public void applyTo(Enemy enemy) {
