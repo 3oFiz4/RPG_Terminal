@@ -25,9 +25,9 @@ RPG berbasis terminal dengan sistem pertarungan bergiliran interaktif (*interact
 
 ## Persyaratan (Wajib Instal Font Terlebih Dahulu)
 
-1. **Font `JetBrainsMono NF Thin` (Wajib untuk Tampilan Optimal):**
-   - Unduh dan instal paket **JetBrainsMono Nerd Font** (dari [nerdfonts.com](https://www.nerdfonts.com/font-downloads)), lalu pastikan varian **`JetBrainsMono NF Thin`** terinstal di sistem Anda sebelum menjalankan game.
-   - Font ini diperlukan agar seluruh simbol *wedge* (`◢ ◣ ◤ ◥`), blok piksel mikro, dan ikon UI tampil tajam pada layar **148x42**. *(Game tetap memiliki fallback ke `JetBrainsMono NF` / `Consolas` / `Monospaced` jika font belum terinstal, namun detail piksel tidak akan seoptimal `JetBrainsMono NF Thin`.)*
+1. **Font `JetBrainsMono NFM Thin` / `JetBrainsMono NF Thin` (Wajib untuk Tampilan Optimal):**
+   - Unduh dan instal paket **JetBrainsMono Nerd Font** (dari [nerdfonts.com](https://www.nerdfonts.com/font-downloads)), lalu pastikan varian **Mono (`JetBrainsMono NFM Thin`)** terinstal di sistem Anda sebelum menjalankan game.
+   - Varian **`NFM` (Nerd Font Mono)** memastikan setiap ikon RPG, simbol *wedge* (`   `), dan *pill* Powerline (` `) memiliki lebar tepat 1 sel terminal sehingga tidak terpotong setengah di layar **148x42**. *(Game memiliki fallback ke `JetBrainsMono NF Thin` / `Consolas` / `Monospaced` jika belum terinstal.)*
 2. **Java Development Kit (JDK) 21** atau lebih baru.
 3. **Gradle 8.5+**.
 

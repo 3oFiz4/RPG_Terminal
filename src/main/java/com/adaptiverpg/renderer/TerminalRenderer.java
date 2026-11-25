@@ -49,7 +49,7 @@ public final class TerminalRenderer implements AutoCloseable {
 
     private static final int DEFAULT_COLS = 148;
     private static final int DEFAULT_ROWS = 42;
-    private static final int FONT_SIZE_PT = 14;
+    private static final int FONT_SIZE_PT = 15;
 
     private static Terminal createDefaultTerminal() throws IOException {
         DefaultTerminalFactory factory = new DefaultTerminalFactory()
@@ -73,11 +73,12 @@ public final class TerminalRenderer implements AutoCloseable {
             GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()
         ));
         String[] preferred = {
-            "JetBrainsMono NF Thin",
             "JetBrainsMono NFM Thin",
-            "JetBrainsMono Nerd Font Thin",
-            "JetBrainsMono NF",
+            "JetBrainsMonoNL NFM Thin",
             "JetBrainsMono NFM",
+            "JetBrainsMono NF Thin",
+            "JetBrainsMono Nerd Font Mono Thin",
+            "JetBrainsMono NF",
             "JetBrainsMono Nerd Font",
             "JetBrains Mono",
             "Consolas",
