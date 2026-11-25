@@ -208,6 +208,18 @@ public final class BayesianEstimator {
             counts(2.5, 5.0, 2.5),
             counts(0.8, 2.2, 7.0)
         ));
+        // Slider precision: frequent slider misses smoothly ease difficulty without pressuring the player
+        table.put(FeatureExtractor.Feature.SLIDER_PRECISION, skillTable(
+            counts(6.5, 2.5, 1.0),
+            counts(2.0, 5.5, 2.5),
+            counts(0.7, 2.3, 7.0)
+        ));
+        // Decision quality: evaluates what choices the player makes in context
+        table.put(FeatureExtractor.Feature.DECISION_QUALITY, skillTable(
+            counts(6.0, 3.0, 1.0),
+            counts(2.0, 5.5, 2.5),
+            counts(0.8, 2.2, 7.0)
+        ));
         return table;
     }
 

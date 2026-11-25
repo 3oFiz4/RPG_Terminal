@@ -22,7 +22,9 @@ public final class FeatureExtractor {
         TACTICAL_ADAPTATION,
         SURVIVAL_OUTCOME,
         DECISION_CONSISTENCY,
-        DECISION_PACE
+        DECISION_PACE,
+        SLIDER_PRECISION,
+        DECISION_QUALITY
     }
 
     public enum Level {
@@ -46,6 +48,8 @@ public final class FeatureExtractor {
         features.put(Feature.SURVIVAL_OUTCOME, extractSurvivalOutcome(telemetry));
         features.put(Feature.DECISION_CONSISTENCY, extractDecisionConsistency(telemetry));
         features.put(Feature.DECISION_PACE, extractDecisionPace(telemetry));
+        features.put(Feature.SLIDER_PRECISION, extractSliderPrecision(telemetry));
+        features.put(Feature.DECISION_QUALITY, extractDecisionQuality(telemetry));
         return features;
     }
 
@@ -165,6 +169,47 @@ public final class FeatureExtractor {
             return Optional.of(Level.HIGH);
         }
         if (mean <= 3200.0) {
+            return Optional.of(Level.MEDIUM);
+        }
+        return Optional.of(Level.LOW);
+    }
+
+    /**
+     * Evaluates how often the player lands vs misses the Yellow bar on interactive sliders.
+     * Returns empty when no interactive sliders were used (e.g. headless simulation).
+     */
+    private Optional<Level> extractSliderPrecision(EncounterTelemetry t) {
+        double acc = t.getSliderAccuracy();
+        if (Double.isNaN(acc) || t.getSliderAttempts() < 1) {
+            return Optional.empty();
+        }
+        if (acc >= 0.72) {
+            return Optional.of(Level.HIGH);
+        }
+        if (acc >= 0.40) {
+            return Optional.of(Level.MEDIUM);
+        }
+        return Optional.of(Level.LOW);
+    }
+
+    /**
+     * Evaluates what choices the player made in context (smart counterplay, timely healing/guarding,
+     * and avoiding ineffective button-mashing).
+     */
+    private Optional<Level> extractDecisionQuality(EncounterTelemetry t) {
+        double smartRate = t.getSmartDecisionRate();
+        int diversity = t.getActionCounts().keySet().stream()
+            .filter(type -> type != CombatActionType.FLEE)
+            .mapToInt(k -> 1)
+            .sum();
+        double baseSmart = Double.isNaN(smartRate)
+            ? Math.max(0.0, 1.0 - ((double) t.getRepeatedIneffectiveActions() / Math.max(1, t.getTotalTurns())))
+            : smartRate;
+        double composite = (0.70 * baseSmart) + (0.30 * Math.min(1.0, diversity / 3.0));
+        if (composite >= 0.72) {
+            return Optional.of(Level.HIGH);
+        }
+        if (composite >= 0.44) {
             return Optional.of(Level.MEDIUM);
         }
         return Optional.of(Level.LOW);

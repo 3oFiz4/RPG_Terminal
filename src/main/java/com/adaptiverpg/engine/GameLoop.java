@@ -16,12 +16,21 @@ import java.util.Objects;
 import java.util.Random;
 
 /**
- * Event-driven turn-based game loop with Bayesian-scaled multi-stage strike sliders,
- * reactive parry sliders, multi-frame combat animations, and sound cues.
+ * Event-driven turn-based game loop with Bayesian-scaled multi-stage player strike sliders,
+ * enemy parry & enemy attack sliders, reactive player parry, animations, and sound cues.
  */
 public final class GameLoop {
 
-    private record TimingResult(double multiplier, boolean guaranteedCrit, String label, TextColor color) {}
+    private record TimingResult(
+        double multiplier,
+        boolean guaranteedCrit,
+        String label,
+        TextColor color,
+        int yellowHits,
+        int totalStages
+    ) {}
+
+    private record EnemyTimingResult(double multiplier, boolean perfect) {}
 
     private final GameEngine engine;
     private final TerminalRenderer renderer;
@@ -72,13 +81,19 @@ public final class GameLoop {
 
         DifficultyProfile profile = engine.getDifficultyController().getCurrentProfile();
         TimingResult timing = runStrikeTimingMiniGame(action, profile);
+        engine.recordInteractiveSliderOutcome(timing.yellowHits(), timing.totalStages());
+
+        boolean playerWasPerfect = timing.yellowHits() == timing.totalStages();
+        boolean enemyParried = runEnemyParrySlider(profile, playerWasPerfect);
+
         CombatEngine.PlayerPhaseOutcome playerPhase = engine.executeInteractivePlayerPhase(
             action,
             timing.multiplier(),
-            timing.guaranteedCrit()
+            timing.guaranteedCrit(),
+            enemyParried
         );
 
-        animatePlayerAttack(action, playerPhase, timing);
+        animatePlayerAttack(action, playerPhase, timing, enemyParried);
 
         CombatResult finalResult;
         if (playerPhase.isEncounterEnded()) {
@@ -88,9 +103,15 @@ public final class GameLoop {
                 engine.pushLog("LEVEL UP! Hero reached Lv." + engine.getPlayer().getLevel() + "! HP & MP restored!");
             }
         } else {
-            boolean parried = runParryWindow(profile);
-            finalResult = engine.executeInteractiveEnemyPhase(playerPhase, parried);
-            animateEnemyAttack(finalResult, parried);
+            EnemyTimingResult enemyTiming = runEnemyAttackSlider(profile);
+            boolean playerParried = runParryWindow(profile);
+            finalResult = engine.executeInteractiveEnemyPhase(
+                playerPhase,
+                playerParried,
+                enemyTiming.multiplier(),
+                enemyTiming.perfect()
+            );
+            animateEnemyAttack(finalResult, playerParried, enemyTiming.perfect());
         }
 
         engine.getCombatVisual().reset();
@@ -159,15 +180,105 @@ public final class GameLoop {
 
         if (yellowHits == totalStages) {
             double perfectMult = 1.50 + (totalStages >= 3 ? 0.15 : 0.0);
-            return new TimingResult(perfectMult, true, "PERFECT! (" + yellowHits + "/" + totalStages + ")", ColorPalette.HIGHLIGHT);
+            return new TimingResult(perfectMult, true, "PERFECT! (" + yellowHits + "/" + totalStages + ")",
+                ColorPalette.HIGHLIGHT, yellowHits, totalStages);
         }
         if (yellowHits > 0) {
             double ratio = (double) yellowHits / totalStages;
             double mult = 0.95 + (ratio * 0.35);
             String rank = ratio >= 0.5 ? "GREAT!" : "GOOD";
-            return new TimingResult(mult, false, rank + " (" + yellowHits + "/" + totalStages + ")", ColorPalette.SUCCESS);
+            return new TimingResult(mult, false, rank + " (" + yellowHits + "/" + totalStages + ")",
+                ColorPalette.SUCCESS, yellowHits, totalStages);
         }
-        return new TimingResult(0.75, false, "MISS! (0/" + totalStages + ")", ColorPalette.DANGER);
+        return new TimingResult(0.75, false, "MISS! (0/" + totalStages + ")",
+            ColorPalette.DANGER, yellowHits, totalStages);
+    }
+
+    private boolean runEnemyParrySlider(DifficultyProfile profile, boolean playerWasPerfect) throws IOException {
+        boolean isBoss = engine.getActiveEnemy().isBoss();
+        if (random.nextDouble() >= profile.getEnemyParryAttemptChance(isBoss)) {
+            return false;
+        }
+
+        boolean willParry = random.nextDouble() < profile.getEnemyParrySuccessChance(isBoss, playerWasPerfect);
+        double targetCenter = 0.55;
+        double yellowHalf = 0.11;
+        double stopCursor = willParry
+            ? targetCenter + ((random.nextDouble() - 0.5) * yellowHalf * 1.3)
+            : (random.nextBoolean() ? 0.22 : 0.84);
+
+        GameEngine.CombatVisualState visual = engine.getCombatVisual();
+        String title = engine.getActiveEnemy().getName().toUpperCase() + " PARRY REFLEX!";
+        int steps = 10;
+        for (int i = 0; i <= steps; i++) {
+            double c = (stopCursor * i) / steps;
+            visual.setEnemySlider(true, c, targetCenter, yellowHalf, title, "Enemy attempting to parry your strike...");
+            renderFrame();
+            sleepQuietly(28L);
+        }
+
+        if (willParry) {
+            engine.getSoundManager().playParry();
+        } else {
+            engine.getSoundManager().playStrikeStageHit(0, false);
+        }
+        String resultMsg = willParry ? "ENEMY PARRIED! (-45% DMG)" : "Enemy missed the Yellow bar!";
+        visual.setEnemySlider(true, stopCursor, targetCenter, yellowHalf, title, resultMsg);
+        renderFrame();
+        sleepQuietly(160L);
+        visual.setEnemySlider(false, 0.0, targetCenter, yellowHalf, null, "");
+        return willParry;
+    }
+
+    private EnemyTimingResult runEnemyAttackSlider(DifficultyProfile profile) throws IOException {
+        double mastery = profile.getEnemySliderMastery();
+        double roll = random.nextDouble();
+        double targetCenter = 0.45 + random.nextDouble() * 0.25;
+        double yellowHalf = 0.11;
+
+        double stopCursor;
+        double multiplier;
+        boolean perfect;
+        String resultStatus;
+
+        if (roll < mastery * 0.65) {
+            stopCursor = targetCenter + ((random.nextDouble() - 0.5) * yellowHalf * 1.2);
+            multiplier = 1.32;
+            perfect = true;
+            resultStatus = "ENEMY PERFECT! (1.32x DMG)";
+        } else if (roll < mastery) {
+            double side = random.nextBoolean() ? 1.0 : -1.0;
+            stopCursor = Math.max(0.15, Math.min(0.85, targetCenter + side * (yellowHalf + 0.08)));
+            multiplier = 1.12;
+            perfect = false;
+            resultStatus = "ENEMY GREAT! (1.12x DMG)";
+        } else {
+            stopCursor = random.nextBoolean() ? 0.14 : 0.88;
+            multiplier = 0.78;
+            perfect = false;
+            resultStatus = "ENEMY MISSED YELLOW! (0.78x DMG)";
+        }
+
+        GameEngine.CombatVisualState visual = engine.getCombatVisual();
+        String title = engine.getActiveEnemy().getName().toUpperCase() + " STRIKE SLIDER [" + profile.getTier().getDisplayName() + "]";
+        long sweepMs = profile.getEnemySliderSweepDurationMs();
+        int steps = 14;
+        long stepMs = Math.max(16L, sweepMs / steps);
+
+        for (int i = 0; i <= steps; i++) {
+            double c = (stopCursor * i) / steps;
+            visual.setEnemySlider(true, c, targetCenter, yellowHalf, title, "Enemy aiming at the Yellow bar...");
+            renderFrame();
+            sleepQuietly(stepMs);
+        }
+
+        engine.getSoundManager().playStrikeStageHit(perfect ? 2 : 0, perfect);
+        visual.setEnemySlider(true, stopCursor, targetCenter, yellowHalf, title, resultStatus);
+        renderFrame();
+        sleepQuietly(150L);
+        visual.setEnemySlider(false, 0.0, targetCenter, yellowHalf, null, "");
+
+        return new EnemyTimingResult(multiplier, perfect);
     }
 
     private boolean runParryWindow(DifficultyProfile profile) throws IOException {
@@ -205,7 +316,8 @@ public final class GameLoop {
     private void animatePlayerAttack(
         CombatAction action,
         CombatEngine.PlayerPhaseOutcome outcome,
-        TimingResult timing
+        TimingResult timing,
+        boolean enemyParried
     ) throws IOException {
         GameEngine.CombatVisualState visual = engine.getCombatVisual();
         boolean isFireball = "fireball".equals(action.getAbilityId());
@@ -226,10 +338,11 @@ public final class GameLoop {
             visual.setHeroOffsetX(step <= 3 ? step * 2 : (5 - step) * 2);
             visual.setProjectile(fxText, progress, fxColor);
             if (step >= 4) {
-                visual.setEnemyFlash(step == 4 ? ColorPalette.FG_DEFAULT : ColorPalette.DANGER);
+                visual.setEnemyFlash(enemyParried ? ColorPalette.BORDER : (step == 4 ? ColorPalette.FG_DEFAULT : ColorPalette.DANGER));
+                String prefix = enemyParried ? "PARRIED! " : (timing.label() + " ");
                 visual.setEnemyPopup(
-                    timing.label() + " -" + outcome.damageDealt() + (outcome.criticalHit() ? " CRIT!" : ""),
-                    timing.color()
+                    prefix + "-" + outcome.damageDealt() + (outcome.criticalHit() ? " CRIT!" : ""),
+                    enemyParried ? ColorPalette.BORDER : timing.color()
                 );
             }
             renderFrame();
@@ -242,7 +355,7 @@ public final class GameLoop {
         sleepQuietly(110L);
     }
 
-    private void animateEnemyAttack(CombatResult result, boolean parried) throws IOException {
+    private void animateEnemyAttack(CombatResult result, boolean parried, boolean enemyPerfect) throws IOException {
         GameEngine.CombatVisualState visual = engine.getCombatVisual();
         if (result.getEnemyIntent() != null && result.getEnemyIntent().isDefensive()) {
             engine.getSoundManager().playShield();
@@ -262,10 +375,15 @@ public final class GameLoop {
             visual.setEnemyOffsetX(step <= 2 ? -step * 2 : -(4 - step) * 2);
             if (step >= 2) {
                 visual.setHeroFlash(parried ? ColorPalette.BORDER : ColorPalette.DANGER);
-                String popup = parried
-                    ? "PARRIED! -" + result.getDamageReceivedByPlayer()
-                    : "-" + result.getDamageReceivedByPlayer() + (result.isDefenseSucceeded() ? " (BLOCKED)" : "");
-                visual.setHeroPopup(popup, parried ? ColorPalette.BORDER : ColorPalette.DANGER);
+                String popup;
+                if (parried) {
+                    popup = "PARRIED! -" + result.getDamageReceivedByPlayer();
+                } else if (enemyPerfect) {
+                    popup = "ENEMY PERFECT! -" + result.getDamageReceivedByPlayer();
+                } else {
+                    popup = "-" + result.getDamageReceivedByPlayer() + (result.isDefenseSucceeded() ? " (BLOCKED)" : "");
+                }
+                visual.setHeroPopup(popup, parried ? ColorPalette.BORDER : (enemyPerfect ? ColorPalette.ARCANE : ColorPalette.DANGER));
             }
             renderFrame();
             sleepQuietly(45L);

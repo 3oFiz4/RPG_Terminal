@@ -73,6 +73,14 @@ public final class DifficultyController {
      * Recomputes the difficulty profile from the current Bayesian skill model.
      */
     public DifficultyProfile update(PlayerSkillModel skillModel) {
+        return update(skillModel, true, 0.75);
+    }
+
+    /**
+     * Recomputes difficulty with gentle anti-pressure damping so defeats or narrow survivals
+     * relieve pressure instead of spiking difficulty unfairly.
+     */
+    public DifficultyProfile update(PlayerSkillModel skillModel, boolean lastVictory, double lastRemainingHpRatio) {
         Objects.requireNonNull(skillModel);
 
         if (mode != GameConfig.DifficultyMode.ADAPTIVE) {
@@ -107,7 +115,7 @@ public final class DifficultyController {
             requiredBand *= 1.5;
         }
 
-        if (Math.abs(delta) < requiredBand) {
+        if (Math.abs(delta) < requiredBand && lastVictory) {
             return getCurrentProfile();
         }
 
@@ -118,6 +126,13 @@ public final class DifficultyController {
         // Enforce gradual maximum step per encounter
         double maxStep = config.getMaxStepPerEncounter();
         double boundedStep = Math.max(-maxStep, Math.min(maxStep, dampedStep));
+
+        // Gentle mercy / anti-pressure guard: never escalate after a defeat or narrow scrape
+        if (!lastVictory) {
+            boundedStep = Math.min(-0.06, boundedStep);
+        } else if (lastRemainingHpRatio < 0.30 && boundedStep > 0.03) {
+            boundedStep = 0.03;
+        }
 
         this.currentScalar = clamp(this.currentScalar + boundedStep);
         this.lastDirection = boundedStep > 0 ? 1 : (boundedStep < 0 ? -1 : lastDirection);

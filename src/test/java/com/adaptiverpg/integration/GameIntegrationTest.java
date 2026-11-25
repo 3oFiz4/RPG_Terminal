@@ -133,6 +133,10 @@ class GameIntegrationTest {
             engine.renderToBuffer(renderer.getBuffer());
             assertTrue(renderer.render() > 0);
             engine.getCombatVisual().setTimingBar(false, 0.5, null);
+            engine.getCombatVisual().setEnemySlider(true, 0.55, 0.55, 0.11, "ORC STRIKE SLIDER", "ENEMY PERFECT!");
+            engine.renderToBuffer(renderer.getBuffer());
+            assertTrue(renderer.render() > 0);
+            engine.getCombatVisual().setEnemySlider(false, 0.0, 0.50, 0.11, null, "");
             engine.getCombatVisual().setParryWindow(true, 0.55, 0.55, 0.10, "PARRY NOW!");
             engine.getCombatVisual().setProjectile(">>> SLASH! >>>", 0.5, ColorPalette.HIGHLIGHT);
             engine.getCombatVisual().setEnemyPopup("PERFECT! (3/3) -34", ColorPalette.HIGHLIGHT);
@@ -186,5 +190,19 @@ class GameIntegrationTest {
             engine.renderToBuffer(renderer.getBuffer());
             assertTrue(renderer.render() > 0);
         }
+
+        // Higher Bayesian difficulty yields richer chest rewards
+        GameConfig easyCfg = new GameConfig.Builder().difficultyMode(GameConfig.DifficultyMode.FIXED_EASY).build();
+        GameConfig apollyonCfg = new GameConfig.Builder().difficultyMode(GameConfig.DifficultyMode.FIXED_APOLLYON).build();
+        GameEngine easyEng = new GameEngine(easyCfg, new Random(5L));
+        GameEngine apollyonEng = new GameEngine(apollyonCfg, new Random(5L));
+        easyEng.handleInput(InputAction.OPTION_1);
+        apollyonEng.handleInput(InputAction.OPTION_1);
+        easyEng.getWorldMap().setPlayerPosition(2, 7);
+        apollyonEng.getWorldMap().setPlayerPosition(2, 7);
+        easyEng.handleInput(InputAction.DOWN); // step onto chest (2,8)
+        apollyonEng.handleInput(InputAction.DOWN);
+        assertTrue(apollyonEng.getPlayer().getGold() > easyEng.getPlayer().getGold());
+        assertTrue(apollyonEng.getPlayer().getInventory().getQuantity("mythril_fang") > 0);
     }
 }

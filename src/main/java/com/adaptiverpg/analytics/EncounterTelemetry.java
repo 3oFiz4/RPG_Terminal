@@ -35,6 +35,10 @@ public final class EncounterTelemetry {
     private int repeatedIneffectiveActions;
     private int enemyTacticShifts;
     private int adaptationsAfterShift;
+    private int sliderAttempts;
+    private int sliderHits;
+    private int smartDecisions;
+    private int decisionEvaluations;
 
     private boolean completed;
     private boolean victory;
@@ -108,6 +112,40 @@ public final class EncounterTelemetry {
         }
     }
 
+    /**
+     * Records interactive slider accuracy (how often the player hits vs misses the Yellow bar).
+     */
+    public void recordSliderOutcome(int hits, int totalStages) {
+        if (totalStages <= 0) {
+            return;
+        }
+        int clampedHits = Math.max(0, Math.min(totalStages, hits));
+        this.sliderAttempts += totalStages;
+        this.sliderHits += clampedHits;
+    }
+
+    /**
+     * Records contextual decision quality: what the player chose given current HP, enemy guard, and outcome.
+     */
+    public void recordDecisionContext(
+        CombatActionType actionType,
+        boolean ineffective,
+        boolean enemyWasDefending,
+        double playerHpRatio
+    ) {
+        if (actionType == null || actionType == CombatActionType.FLEE) {
+            return;
+        }
+        decisionEvaluations++;
+        boolean poorHeal = actionType == CombatActionType.ITEM && playerHpRatio > 0.90;
+        boolean smartGuard = (actionType == CombatActionType.DEFEND || actionType == CombatActionType.ABILITY) && playerHpRatio < 0.55;
+        boolean smartBreak = actionType == CombatActionType.ABILITY && enemyWasDefending;
+        boolean solidPlay = !ineffective && !poorHeal && (smartGuard || smartBreak || !enemyWasDefending);
+        if (solidPlay) {
+            smartDecisions++;
+        }
+    }
+
     public void finish(boolean victory, boolean fled, double remainingHpRatio, double remainingMpRatio) {
         this.completed = true;
         this.victory = victory;
@@ -148,5 +186,17 @@ public final class EncounterTelemetry {
 
     public double getAbilityEffectivenessRate() {
         return abilityUses == 0 ? Double.NaN : (double) effectiveAbilityUses / abilityUses;
+    }
+
+    public int getSliderAttempts() { return sliderAttempts; }
+    public int getSliderHits() { return sliderHits; }
+    public int getSliderMisses() { return Math.max(0, sliderAttempts - sliderHits); }
+
+    public double getSliderAccuracy() {
+        return sliderAttempts == 0 ? Double.NaN : (double) sliderHits / sliderAttempts;
+    }
+
+    public double getSmartDecisionRate() {
+        return decisionEvaluations == 0 ? Double.NaN : (double) smartDecisions / decisionEvaluations;
     }
 }

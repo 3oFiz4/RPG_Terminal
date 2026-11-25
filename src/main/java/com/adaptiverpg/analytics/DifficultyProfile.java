@@ -79,6 +79,37 @@ public record DifficultyProfile(
         return 0.16 - (getNormalizedDifficulty() * 0.085); // 0.16 .. 0.075
     }
 
+    /**
+     * Probability that the enemy reliably hits the Yellow bar on its own visible slider.
+     * Increases smoothly from 0.15 (Noob) up to 0.95 (Apollyon).
+     */
+    public double getEnemySliderMastery() {
+        return 0.15 + (getNormalizedDifficulty() * 0.80);
+    }
+
+    /**
+     * Chance that an enemy attempts a visible Parry Reflex slider against an incoming strike.
+     */
+    public double getEnemyParryAttemptChance(boolean isBoss) {
+        double base = 0.18 + (getNormalizedDifficulty() * 0.34) + (isBoss ? 0.08 : 0.0);
+        return Math.min(0.62, base);
+    }
+
+    /**
+     * Probability that an enemy's parry slider locks inside the Yellow bar when attempted.
+     */
+    public double getEnemyParrySuccessChance(boolean isBoss, boolean playerWasPerfect) {
+        double mastery = 0.25 + (getNormalizedDifficulty() * 0.55) + (isBoss ? 0.06 : 0.0);
+        if (playerWasPerfect) {
+            mastery *= 0.50;
+        }
+        return Math.max(0.08, Math.min(0.85, mastery));
+    }
+
+    public long getEnemySliderSweepDurationMs() {
+        return Math.round(760.0 - (getNormalizedDifficulty() * 320.0)); // 760ms .. 440ms
+    }
+
     public void applyTo(Enemy enemy) {
         enemy.applyDifficultyModifiers(damageMultiplier, defenseMultiplier, aggression, decisionQuality, getHpMultiplier());
     }

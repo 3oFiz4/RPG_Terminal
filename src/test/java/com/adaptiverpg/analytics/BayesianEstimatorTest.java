@@ -138,4 +138,25 @@ class BayesianEstimatorTest {
         assertEquals(DifficultyTier.DEMONIC, DifficultyTier.fromScalar(2.00));
         assertEquals(DifficultyTier.APOLLYON, DifficultyTier.fromScalar(2.30));
     }
+
+    @Test
+    void tracksSliderMissRateAndDecisionQualityWithoutPressuringStrugglingPlayers() {
+        EncounterTelemetry struggling = new EncounterTelemetry("goblin");
+        for (int i = 0; i < 4; i++) {
+            struggling.recordActionableReactionMs(4200L);
+            struggling.recordTurn(CombatActionType.ITEM, 0, 12, false, false, false, false, true, true, false, true, false);
+            struggling.recordDecisionContext(CombatActionType.ITEM, true, true, 0.96);
+            struggling.recordSliderOutcome(0, 3);
+        }
+        struggling.finish(false, false, 0.0, 0.50);
+
+        FeatureExtractor extractor = new FeatureExtractor();
+        Map<FeatureExtractor.Feature, Optional<FeatureExtractor.Level>> features = extractor.extract(struggling);
+        assertEquals(Optional.of(FeatureExtractor.Level.LOW), features.get(FeatureExtractor.Feature.SLIDER_PRECISION));
+        assertEquals(Optional.of(FeatureExtractor.Level.LOW), features.get(FeatureExtractor.Feature.DECISION_QUALITY));
+
+        BayesianEstimator estimator = new BayesianEstimator(GameConfig.defaults());
+        assertTrue(estimator.updateFromEncounter(struggling));
+        assertEquals(SkillLevel.BEGINNER, estimator.getCurrentModel().getMostLikelySkill());
+    }
 }

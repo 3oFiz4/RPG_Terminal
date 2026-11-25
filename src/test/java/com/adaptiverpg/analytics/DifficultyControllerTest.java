@@ -111,5 +111,23 @@ class DifficultyControllerTest {
         assertTrue(noob.getYellowZoneHalfWidth() > apollyon.getYellowZoneHalfWidth());
         assertTrue(noob.getParrySweepDurationMs() > apollyon.getParrySweepDurationMs());
         assertTrue(noob.getParryYellowHalfWidth() > apollyon.getParryYellowHalfWidth());
+        assertTrue(noob.getEnemySliderMastery() < skilled.getEnemySliderMastery());
+        assertTrue(skilled.getEnemySliderMastery() < apollyon.getEnemySliderMastery());
+        assertTrue(noob.getEnemyParryAttemptChance(false) < apollyon.getEnemyParryAttemptChance(true));
+        assertTrue(apollyon.getEnemyParrySuccessChance(true, true) < apollyon.getEnemyParrySuccessChance(true, false));
+    }
+
+    @Test
+    void defeatRelievesDifficultyPressureInsteadOfEscalating() {
+        GameConfig config = new GameConfig.Builder().minEncountersBeforeAdaptation(1).build();
+        DifficultyController controller = new DifficultyController(config);
+        controller.restoreScalar(1.50);
+
+        PlayerSkillModel high = new PlayerSkillModel(
+            Map.of(SkillLevel.BEGINNER, 0.05, SkillLevel.INTERMEDIATE, 0.15, SkillLevel.ADVANCED, 0.80),
+            5
+        );
+        controller.update(high, false, 0.0);
+        assertTrue(controller.getCurrentScalar() < 1.50, "Defeat should relieve difficulty pressure.");
     }
 }

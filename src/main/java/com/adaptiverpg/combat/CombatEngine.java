@@ -135,6 +135,17 @@ public final class CombatEngine {
         double timingMultiplier,
         boolean guaranteedCrit
     ) {
+        return executePlayerPhase(player, enemy, action, timingMultiplier, guaranteedCrit, false);
+    }
+
+    public PlayerPhaseOutcome executePlayerPhase(
+        Player player,
+        Enemy enemy,
+        CombatAction action,
+        double timingMultiplier,
+        boolean guaranteedCrit,
+        boolean enemyParried
+    ) {
         Optional<String> validationError = validateAction(player, enemy, action);
         if (validationError.isPresent()) {
             CombatResult invalid = CombatResult.invalid(validationError.get());
@@ -149,7 +160,7 @@ public final class CombatEngine {
         boolean playerCrit = false;
         boolean abilityEffective = false;
         boolean ineffective = false;
-        double safeTiming = Math.max(0.75, Math.min(1.60, timingMultiplier));
+        double safeTiming = Math.max(0.75, Math.min(1.65, timingMultiplier));
         double bonusCrit = guaranteedCrit ? 1.0 : 0.0;
 
         switch (action.getType()) {
@@ -157,11 +168,14 @@ public final class CombatEngine {
                 DamageCalculator.DamageOutcome outcome = damageCalculator.calculate(
                     player, enemy, safeTiming, 0, bonusCrit, false, false
                 );
-                playerDamage = enemy.takeDamage(outcome.damage());
+                int raw = enemyParried ? Math.max(1, (int) Math.round(outcome.damage() * 0.55)) : outcome.damage();
+                playerDamage = enemy.takeDamage(raw);
                 playerCrit = outcome.critical();
                 logs.add(String.format(
-                    "%s attacks %s for %d damage%s.",
-                    player.getName(), enemy.getName(), playerDamage, playerCrit ? " (CRITICAL!)" : ""
+                    "%s attacks %s for %d damage%s%s.",
+                    player.getName(), enemy.getName(), playerDamage,
+                    playerCrit ? " (CRITICAL!)" : "",
+                    enemyParried ? " [ENEMY PARRIED!]" : ""
                 ));
                 if (outcome.mitigatedByDefense() && playerDamage <= 3) {
                     ineffective = true;
@@ -182,12 +196,15 @@ public final class CombatEngine {
                     DamageCalculator.DamageOutcome outcome = damageCalculator.calculate(
                         player, enemy, ability.getPowerMultiplier() * safeTiming, ability.getFlatBonus(), extraCrit, pierce, false
                     );
-                    playerDamage = enemy.takeDamage(outcome.damage());
+                    int raw = enemyParried ? Math.max(1, (int) Math.round(outcome.damage() * 0.55)) : outcome.damage();
+                    playerDamage = enemy.takeDamage(raw);
                     playerCrit = outcome.critical();
                     abilityEffective = playerDamage >= Math.max(8, player.getEffectiveAttack());
                     logs.add(String.format(
-                        "%s uses %s on %s for %d damage%s.",
-                        player.getName(), ability.getName(), enemy.getName(), playerDamage, playerCrit ? " (CRITICAL!)" : ""
+                        "%s uses %s on %s for %d damage%s%s.",
+                        player.getName(), ability.getName(), enemy.getName(), playerDamage,
+                        playerCrit ? " (CRITICAL!)" : "",
+                        enemyParried ? " [ENEMY PARRIED!]" : ""
                     ));
                 }
             }
@@ -247,11 +264,23 @@ public final class CombatEngine {
         PlayerPhaseOutcome playerPhase,
         boolean parried
     ) {
+        return executeEnemyPhase(player, enemy, playerPhase, parried, 1.0, false);
+    }
+
+    public CombatResult executeEnemyPhase(
+        Player player,
+        Enemy enemy,
+        PlayerPhaseOutcome playerPhase,
+        boolean parried,
+        double enemyTimingMultiplier,
+        boolean enemyPerfect
+    ) {
         List<String> logs = new ArrayList<>(playerPhase.logs());
         enemy.clearTurnDefense();
         EnemyIntent intent = enemy.chooseIntent(player, tendencyTracker, random);
         int damageToPlayer = 0;
         boolean defenseSucceeded = false;
+        double safeEnemyMult = Math.max(0.70, Math.min(1.45, enemyTimingMultiplier));
 
         if (intent.isDefensive()) {
             double reduction = intent == EnemyIntent.BONE_SHIELD ? 0.55 : 0.45;
@@ -259,7 +288,13 @@ public final class CombatEngine {
             logs.add(String.format("%s prepares %s.", enemy.getName(), intent.getDisplayName()));
         } else {
             DamageCalculator.DamageOutcome enemyOutcome = damageCalculator.calculate(
-                enemy, player, intent.getDamageMultiplier(), 0, 0.0, false, intent.bypassesDefense()
+                enemy,
+                player,
+                intent.getDamageMultiplier() * safeEnemyMult,
+                0,
+                enemyPerfect ? 0.35 : 0.0,
+                false,
+                intent.bypassesDefense()
             );
             int rawDamage = enemyOutcome.damage();
             if (parried) {
@@ -273,6 +308,11 @@ public final class CombatEngine {
                 "%s uses %s for %d damage",
                 enemy.getName(), intent.getDisplayName(), damageToPlayer
             ));
+            if (enemyPerfect) {
+                msg.append(" [ENEMY PERFECT!]");
+            } else if (safeEnemyMult < 0.85) {
+                msg.append(" [ENEMY GLANCED]");
+            }
             if (enemyOutcome.critical()) {
                 msg.append(" (CRITICAL!)");
             }

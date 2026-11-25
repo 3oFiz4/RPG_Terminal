@@ -81,6 +81,12 @@ public final class GameEngine {
         private double parryTargetCenter = 0.55;
         private double parryYellowHalfWidth = 0.12;
         private String parryPrompt = "INCOMING ATTACK! Press [SPACE] on YELLOW!";
+        private boolean enemySliderActive;
+        private double enemySliderCursor;
+        private double enemySliderTargetCenter = 0.50;
+        private double enemySliderYellowHalfWidth = 0.11;
+        private String enemySliderTitle = "ENEMY SLIDER!";
+        private String enemySliderStatus = "";
 
         public void reset() {
             this.heroOffsetX = 0;
@@ -102,6 +108,11 @@ public final class GameEngine {
             this.parryProgress = 0.0;
             this.parryTargetCenter = 0.55;
             this.parryYellowHalfWidth = 0.12;
+            this.enemySliderActive = false;
+            this.enemySliderCursor = 0.0;
+            this.enemySliderTargetCenter = 0.50;
+            this.enemySliderYellowHalfWidth = 0.11;
+            this.enemySliderStatus = "";
         }
 
         public void setHeroOffsetX(int offset) { this.heroOffsetX = offset; }
@@ -163,6 +174,23 @@ public final class GameEngine {
             if (prompt != null) {
                 this.parryPrompt = prompt;
             }
+        }
+        public void setEnemySlider(
+            boolean active,
+            double cursor,
+            double targetCenter,
+            double yellowHalfWidth,
+            String title,
+            String status
+        ) {
+            this.enemySliderActive = active;
+            this.enemySliderCursor = Math.max(0.0, Math.min(1.0, cursor));
+            this.enemySliderTargetCenter = Math.max(0.15, Math.min(0.85, targetCenter));
+            this.enemySliderYellowHalfWidth = Math.max(0.05, Math.min(0.25, yellowHalfWidth));
+            if (title != null) {
+                this.enemySliderTitle = title;
+            }
+            this.enemySliderStatus = status != null ? status : "";
         }
     }
 
@@ -312,19 +340,43 @@ public final class GameEngine {
         return telemetry.consumeActionableReactionMs();
     }
 
+    public void recordInteractiveSliderOutcome(int hits, int totalStages) {
+        if (activeEncounterTelemetry != null) {
+            activeEncounterTelemetry.recordSliderOutcome(hits, totalStages);
+        }
+    }
+
     public CombatEngine.PlayerPhaseOutcome executeInteractivePlayerPhase(
         CombatAction action,
         double timingMultiplier,
         boolean guaranteedCrit
     ) {
-        return combatEngine.executePlayerPhase(player, activeEnemy, action, timingMultiplier, guaranteedCrit);
+        return executeInteractivePlayerPhase(action, timingMultiplier, guaranteedCrit, false);
+    }
+
+    public CombatEngine.PlayerPhaseOutcome executeInteractivePlayerPhase(
+        CombatAction action,
+        double timingMultiplier,
+        boolean guaranteedCrit,
+        boolean enemyParried
+    ) {
+        return combatEngine.executePlayerPhase(player, activeEnemy, action, timingMultiplier, guaranteedCrit, enemyParried);
     }
 
     public CombatResult executeInteractiveEnemyPhase(
         CombatEngine.PlayerPhaseOutcome playerPhase,
         boolean parried
     ) {
-        return combatEngine.executeEnemyPhase(player, activeEnemy, playerPhase, parried);
+        return executeInteractiveEnemyPhase(playerPhase, parried, 1.0, false);
+    }
+
+    public CombatResult executeInteractiveEnemyPhase(
+        CombatEngine.PlayerPhaseOutcome playerPhase,
+        boolean parried,
+        double enemyTimingMultiplier,
+        boolean enemyPerfect
+    ) {
+        return combatEngine.executeEnemyPhase(player, activeEnemy, playerPhase, parried, enemyTimingMultiplier, enemyPerfect);
     }
 
     public void finalizeInteractiveTurn(CombatAction action, CombatResult result, long reactionMs) {
@@ -430,23 +482,77 @@ public final class GameEngine {
     }
 
     private void grantChestLoot() {
-        int bonusGold = 30 + random.nextInt(31);
-        player.grantRewards(20, bonusGold);
-        Potion lootPotion = worldMap.getCurrentStage() == 1
-            ? (random.nextBoolean() ? Potion.elixirOfClarity() : Potion.greaterHealthPotion())
-            : (random.nextBoolean() ? Potion.greaterHealthPotion() : Potion.healthPotion());
-        player.getInventory().addItem(lootPotion, 1);
+        DifficultyProfile profile = difficultyController.getCurrentProfile();
+        DifficultyTier tier = profile.getTier();
+        double scale = profile.scalarLevel();
 
-        String extra = "";
-        if (worldMap.getCurrentStage() == 0 && player.getInventory().getQuantity("steel_blade") == 0) {
-            player.getInventory().addItem(Weapon.steelBlade(), 1);
-            extra = " + Steel Blade!";
-        } else if (worldMap.getCurrentStage() == 1 && player.getInventory().getQuantity("knight_plate") == 0) {
-            player.getInventory().addItem(Armor.knightPlate(), 1);
-            extra = " + Knight Plate!";
+        int baseGold = 30 + random.nextInt(25);
+        int bonusGold = (int) Math.round(baseGold * scale) + (worldMap.getCurrentStage() * 20);
+        int bonusXp = (int) Math.round((20 + worldMap.getCurrentStage() * 15) * scale);
+        player.grantRewards(bonusXp, bonusGold);
+
+        StringBuilder rewardDesc = new StringBuilder();
+        rewardDesc.append("Chest [").append(tier.getDisplayName()).append("]! +")
+            .append(bonusGold).append(" Gold, +").append(bonusXp).append(" XP");
+
+        Potion primaryPotion = switch (tier) {
+            case NOOB, AMATEUR -> random.nextBoolean() ? Potion.healthPotion() : Potion.manaPotion();
+            case SKILLED, PRO -> random.nextBoolean() ? Potion.greaterHealthPotion() : Potion.elixirOfClarity();
+            case ADVANCED, EXTREME -> random.nextBoolean() ? Potion.elixirOfClarity() : Potion.heroicDraught();
+            case DEMONIC, APOLLYON -> Potion.heroicDraught();
+        };
+        player.getInventory().addItem(primaryPotion, 1);
+        rewardDesc.append(", +").append(primaryPotion.getName());
+
+        if (tier.ordinal() >= DifficultyTier.PRO.ordinal()) {
+            Potion bonusPot = Potion.elixirOfClarity();
+            player.getInventory().addItem(bonusPot, 1);
+            rewardDesc.append(" & ").append(bonusPot.getName());
         }
+
+        // Difficulty-scaled rare gear drops
+        if (tier == DifficultyTier.APOLLYON) {
+            if (player.getInventory().getQuantity("mythril_fang") == 0 && !"mythril_fang".equals(player.getEquippedWeapon().getId())) {
+                player.getInventory().addItem(Weapon.mythrilFang(), 1);
+                rewardDesc.append(" + Mythril Fang!");
+            } else if (player.getInventory().getQuantity("minotaur_aegis") == 0 && !"minotaur_aegis".equals(player.getEquippedArmor().getId())) {
+                player.getInventory().addItem(Armor.minotaurAegis(), 1);
+                rewardDesc.append(" + Minotaur Aegis!");
+            }
+        } else if (tier.ordinal() >= DifficultyTier.EXTREME.ordinal()) {
+            if (player.getInventory().getQuantity("aegis_spear") == 0 && !"aegis_spear".equals(player.getEquippedWeapon().getId())) {
+                player.getInventory().addItem(Weapon.aegisSpear(), 1);
+                rewardDesc.append(" + Aegis Spear!");
+            } else if (player.getInventory().getQuantity("obsidian_mail") == 0 && !"obsidian_mail".equals(player.getEquippedArmor().getId())) {
+                player.getInventory().addItem(Armor.obsidianMail(), 1);
+                rewardDesc.append(" + Obsidian Mail!");
+            }
+        } else if (tier.ordinal() >= DifficultyTier.PRO.ordinal()) {
+            if (player.getInventory().getQuantity("runic_greatsword") == 0 && !"runic_greatsword".equals(player.getEquippedWeapon().getId())) {
+                player.getInventory().addItem(Weapon.runicGreatsword(), 1);
+                rewardDesc.append(" + Runic Greatsword!");
+            } else if (player.getInventory().getQuantity("obsidian_mail") == 0 && !"obsidian_mail".equals(player.getEquippedArmor().getId())) {
+                player.getInventory().addItem(Armor.obsidianMail(), 1);
+                rewardDesc.append(" + Obsidian Mail!");
+            }
+        } else if (tier.ordinal() >= DifficultyTier.SKILLED.ordinal()) {
+            if (worldMap.getCurrentStage() == 0 && player.getInventory().getQuantity("steel_blade") == 0) {
+                player.getInventory().addItem(Weapon.steelBlade(), 1);
+                rewardDesc.append(" + Steel Blade!");
+            } else if (worldMap.getCurrentStage() == 1 && player.getInventory().getQuantity("knight_plate") == 0) {
+                player.getInventory().addItem(Armor.knightPlate(), 1);
+                rewardDesc.append(" + Knight Plate!");
+            }
+        }
+
+        if (tier.ordinal() >= DifficultyTier.ADVANCED.ordinal()) {
+            player.heal(20);
+            player.restoreMp(15);
+            rewardDesc.append(" (+20 HP/+15 MP)");
+        }
+
         soundManager.playLevelUp();
-        statusBanner = "Treasure Chest! +" + bonusGold + " Gold, +20 XP, +" + lootPotion.getName() + extra;
+        statusBanner = rewardDesc.toString();
     }
 
     public void beginEncounter(Enemy enemy) {
@@ -575,6 +681,13 @@ public final class GameEngine {
             enemyShifted,
             adaptedToShift
         );
+        boolean wasEnemyDefending = previousEnemyIntent != null && previousEnemyIntent.isDefensive();
+        activeEncounterTelemetry.recordDecisionContext(
+            result.getPlayerActionType(),
+            result.isIneffectiveAction(),
+            wasEnemyDefending,
+            player.getHpRatio()
+        );
         previousEnemyIntent = result.getEnemyIntent();
 
         if (result.isEncounterOver()) {
@@ -585,7 +698,7 @@ public final class GameEngine {
 
             if (!fled) {
                 bayesianEstimator.updateFromEncounter(activeEncounterTelemetry);
-                difficultyController.update(bayesianEstimator.getCurrentModel());
+                difficultyController.update(bayesianEstimator.getCurrentModel(), victory, player.getHpRatio());
             }
 
             if (victory) {
@@ -1086,6 +1199,8 @@ public final class GameEngine {
 
         if (combatVisual.timingBarActive) {
             renderTimingBarOverlay(buffer, w, grassBottom + 1);
+        } else if (combatVisual.enemySliderActive) {
+            renderEnemySliderOverlay(buffer, w, grassBottom + 1);
         } else if (combatVisual.parryWindowActive) {
             renderParryOverlay(buffer, w, grassBottom + 1);
         }
@@ -1280,6 +1395,56 @@ public final class GameEngine {
             } else {
                 ch = renderMode == RenderMode.PLAIN_ASCII ? '.' : '\u2591';
                 fg = ColorPalette.MUTED;
+            }
+            buffer.setCell(barX + i, barY, ch, fg, bg);
+        }
+    }
+
+    private void renderEnemySliderOverlay(ScreenBuffer buffer, int w, int y) {
+        int barLen = Math.min(54, Math.max(24, w - 24));
+        int boxW = barLen + 6;
+        int boxX = Math.max(2, (w - boxW) / 2);
+        int boxY = Math.max(2, y - 4);
+        buffer.fillRect(boxX, boxY, boxW, 5, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(boxX, boxY, boxW, 5, combatVisual.enemySliderTitle, ColorPalette.ARCANE, renderMode);
+
+        String status = combatVisual.enemySliderStatus.isEmpty()
+            ? "Enemy timing its strike..."
+            : combatVisual.enemySliderStatus;
+        buffer.drawText(boxX + 3, boxY + 1, status, ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+
+        int barX = boxX + 3;
+        int barY = boxY + 3;
+        int cursorIdx = Math.min(barLen - 1, Math.max(0, (int) Math.round(combatVisual.enemySliderCursor * (barLen - 1))));
+        double halfYellow = combatVisual.enemySliderYellowHalfWidth;
+        double target = combatVisual.enemySliderTargetCenter;
+
+        for (int i = 0; i < barLen; i++) {
+            double norm = (double) i / Math.max(1, barLen - 1);
+            double dist = Math.abs(norm - target);
+            char ch;
+            TextColor fg;
+            TextColor bg = ColorPalette.BG_DEFAULT;
+
+            if (i == cursorIdx) {
+                ch = renderMode == RenderMode.PLAIN_ASCII ? 'E' : '\u25C6';
+                fg = ColorPalette.FG_DEFAULT;
+                bg = ColorPalette.ARCANE;
+            } else if (dist <= halfYellow) {
+                ch = dist <= halfYellow * 0.35 ? '*' : ' ';
+                fg = ColorPalette.BG_DEFAULT;
+                bg = ColorPalette.HIGHLIGHT;
+                if (renderMode == RenderMode.PLAIN_ASCII) {
+                    ch = 'Y';
+                    fg = ColorPalette.HIGHLIGHT;
+                    bg = ColorPalette.BG_DEFAULT;
+                }
+            } else if (dist <= halfYellow * 2.2) {
+                ch = renderMode == RenderMode.PLAIN_ASCII ? '=' : '\u2593';
+                fg = ColorPalette.DANGER;
+            } else {
+                ch = renderMode == RenderMode.PLAIN_ASCII ? '.' : '\u2591';
+                fg = ColorPalette.STONE_DARK;
             }
             buffer.setCell(barX + i, barY, ch, fg, bg);
         }

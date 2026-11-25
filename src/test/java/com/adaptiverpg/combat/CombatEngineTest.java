@@ -121,4 +121,23 @@ class CombatEngineTest {
             assertTrue(timedParried.getLogEntries().stream().anyMatch(s -> s.contains("PARRIED")));
         }
     }
+
+    @Test
+    void enemyParryMitigatesPlayerAttackAndEnemyPerfectLogsCleanly() {
+        CombatEngine engine = new CombatEngine(new Random(22L));
+        Player player = new Player("Hero");
+        Enemy orc = new Orc();
+        engine.startEncounter(player, orc);
+
+        CombatEngine.PlayerPhaseOutcome parriedPhase = engine.executePlayerPhase(
+            player, orc, CombatAction.attack(), 1.0, false, true
+        );
+        assertFalse(parriedPhase.isEncounterEnded());
+        assertTrue(parriedPhase.logs().stream().anyMatch(s -> s.contains("ENEMY PARRIED")));
+
+        CombatResult enemyResult = engine.executeEnemyPhase(player, orc, parriedPhase, false, 1.32, true);
+        if (enemyResult.getEnemyIntent() != null && !enemyResult.getEnemyIntent().isDefensive()) {
+            assertTrue(enemyResult.getLogEntries().stream().anyMatch(s -> s.contains("ENEMY PERFECT")));
+        }
+    }
 }
