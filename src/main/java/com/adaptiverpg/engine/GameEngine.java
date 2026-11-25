@@ -738,17 +738,21 @@ public final class GameEngine {
         }
 
         DifficultyTier tier = difficultyController.getCurrentProfile().getTier();
+        boolean ascii = renderMode == RenderMode.PLAIN_ASCII;
         int boxH = 11;
         buffer.fillRect(menuX, menuY, menuW, boxH, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-        buffer.drawStyledBox(menuX, menuY, menuW, boxH, "MAIN MENU", ColorPalette.HIGHLIGHT, renderMode);
-        buffer.drawText(menuX + 3, menuY + 2, "[1] New Adventure", ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-        buffer.drawText(menuX + 3, menuY + 3, "[2] Load Saved Game" + (saveManager.saveExists() ? " (Available)" : " (None)"),
+        buffer.drawStyledBox(menuX, menuY, menuW, boxH, (ascii ? "MAIN MENU" : "\uF11B  MAIN MENU"), ColorPalette.HIGHLIGHT, renderMode);
+        buffer.drawText(menuX + 3, menuY + 2, "[1] " + (ascii ? "" : "\uF521 ") + "New Adventure", ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawText(menuX + 3, menuY + 3, "[2] " + (ascii ? "" : "\uF290 ") + "Load Saved Game" + (saveManager.saveExists() ? " (Available)" : " (None)"),
             ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
         buffer.drawText(menuX + 3, menuY + 4, "[M] Render Mode : " + renderMode.getDisplayName(),
             ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
-        buffer.drawText(menuX + 3, menuY + 5, "[F] Difficulty  : " + difficultyController.getMode() + " [" + tier.getDisplayName() + "]",
+        buffer.drawText(menuX + 3, menuY + 5, "[F] Difficulty  : " + difficultyController.getMode(),
             tierColor(tier), ColorPalette.BG_DEFAULT);
-        buffer.drawText(menuX + 3, menuY + 6, "[N] Sound SFX   : " + (soundManager.isEnabled() ? "ON" : "OFF"),
+        buffer.drawPill(menuX + menuW - tier.getDisplayName().length() - 6, menuY + 5,
+            " " + tier.getDisplayName().toUpperCase() + " ", ColorPalette.BG_DEFAULT, tierColor(tier), renderMode);
+        buffer.drawText(menuX + 3, menuY + 6, "[N] " + (ascii ? "" : (soundManager.isEnabled() ? "\uF028 " : "\uF026 "))
+            + "Sound SFX   : " + (soundManager.isEnabled() ? "ON" : "OFF"),
             ColorPalette.SUCCESS, ColorPalette.BG_DEFAULT);
         buffer.drawText(menuX + 3, menuY + 8, "[Q] Quit", ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
 
@@ -760,23 +764,29 @@ public final class GameEngine {
         int h = buffer.getHeight();
         buffer.drawStyledBox(0, 0, w, h, worldMap.getStageName() + " (Hero Lv." + player.getLevel() + ")", ColorPalette.BORDER, renderMode);
 
-        // Top HUD
-        buffer.drawText(3, 2, String.format("HP %3d/%3d", player.getHp(), player.getEffectiveMaxHp()),
+        // Top HUD with Nerd Font icons & Powerline tier pill
+        boolean ascii = renderMode == RenderMode.PLAIN_ASCII;
+        String hpIcon = ascii ? "HP" : "\uF004 HP";
+        String mpIcon = ascii ? "MP" : "\uF0E7 MP";
+        String goldIcon = ascii ? "Gold:" : "\uF219";
+        String sfxIcon = ascii ? "SFX:" : (soundManager.isEnabled() ? "\uF028" : "\uF026");
+
+        buffer.drawText(3, 2, String.format("%s %3d/%3d", hpIcon, player.getHp(), player.getEffectiveMaxHp()),
             ColorPalette.HP_HIGH, ColorPalette.BG_DEFAULT);
-        buffer.drawBar(15, 2, 16, player.getHp(), player.getEffectiveMaxHp(), hpColor(player.getHpRatio()), renderMode);
+        buffer.drawBar(17, 2, 16, player.getHp(), player.getEffectiveMaxHp(), hpColor(player.getHpRatio()), renderMode);
 
-        buffer.drawText(34, 2, String.format("MP %2d/%2d", player.getMp(), player.getMaxMp()),
+        buffer.drawText(36, 2, String.format("%s %2d/%2d", mpIcon, player.getMp(), player.getMaxMp()),
             ColorPalette.MP_BAR, ColorPalette.BG_DEFAULT);
-        buffer.drawBar(44, 2, 12, player.getMp(), player.getMaxMp(), ColorPalette.MP_BAR, renderMode);
+        buffer.drawBar(48, 2, 12, player.getMp(), player.getMaxMp(), ColorPalette.MP_BAR, renderMode);
 
-        buffer.drawText(59, 2, "XP " + player.getExperience() + "/" + (player.getLevel() * 60),
+        buffer.drawText(63, 2, "XP " + player.getExperience() + "/" + (player.getLevel() * 60),
             ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
-        buffer.drawText(73, 2, "Gold: " + player.getGold(), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
-        if (w >= 110) {
+        buffer.drawText(77, 2, goldIcon + " " + player.getGold(), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        if (w >= 112) {
             DifficultyProfile prof = difficultyController.getCurrentProfile();
-            buffer.drawText(87, 2, "Tier: " + prof.getTier().getDisplayName() + String.format(" (%.2fx)", prof.scalarLevel()),
-                tierColor(prof.getTier()), ColorPalette.BG_DEFAULT);
-            buffer.drawText(114, 2, "SFX: " + (soundManager.isEnabled() ? "ON " : "OFF"),
+            String pillText = " " + prof.getTier().getDisplayName().toUpperCase() + String.format(" %.2fx ", prof.scalarLevel());
+            buffer.drawPill(89, 2, pillText, ColorPalette.BG_DEFAULT, tierColor(prof.getTier()), renderMode);
+            buffer.drawText(89 + pillText.length() + 4, 2, sfxIcon + " " + (soundManager.isEnabled() ? "ON " : "OFF"),
                 soundManager.isEnabled() ? ColorPalette.SUCCESS : ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
         }
 
@@ -814,9 +824,14 @@ public final class GameEngine {
             renderAnalyticsPanel(buffer, panelX + 2, 14);
 
             buffer.drawStyledBox(panelX, 22, panelW, 10, "PIXEL WORLD LEGEND", ColorPalette.GRASS_BRIGHT, renderMode);
-            buffer.drawText(panelX + 2, 23, "@  Hero (You)            +  Healing Shrine", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
-            buffer.drawText(panelX + 2, 24, ",  Pixel Grass (Battles) E  Enemy Camp", ColorPalette.GRASS_BRIGHT, ColorPalette.BG_DEFAULT);
-            buffer.drawText(panelX + 2, 25, "T  Treasure Chest        >  Stage Portal", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            String lHero = ascii ? "@" : "\uF521";
+            String lGrass = ascii ? "," : "\uF06C";
+            String lShrine = ascii ? "+" : "\uF004";
+            String lCamp = ascii ? "E" : "\uF06D";
+            String lChest = ascii ? "T" : "\uF219";
+            buffer.drawText(panelX + 2, 23, lHero + "  Hero (You)            " + lShrine + "  Healing Shrine", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            buffer.drawText(panelX + 2, 24, lGrass + "  Pixel Grass (Battles) " + lCamp + "  Enemy Camp", ColorPalette.GRASS_BRIGHT, ColorPalette.BG_DEFAULT);
+            buffer.drawText(panelX + 2, 25, lChest + "  Treasure Chest        >  Stage Portal", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
             buffer.drawText(panelX + 2, 26, "B  Mythical Boss (Cerberus/Medusa/Hydra/Chimera/Cyclops)", ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
             buffer.drawText(panelX + 2, 27, "X  FINAL BOSS: MINOTAUR (Stage 2 Heart)", ColorPalette.ARCANE, ColorPalette.BG_DEFAULT);
             buffer.drawText(panelX + 2, 29, "Tiers: Noob -> Amateur -> Skilled -> Pro -> Adv -> Extreme -> Demonic -> Apollyon", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
@@ -855,8 +870,8 @@ public final class GameEngine {
                     if (dx == 0 && dy == 0) {
                         buffer.setCell(px, py, '@', ColorPalette.HIGHLIGHT, ascii ? ColorPalette.BG_DEFAULT : ColorPalette.SKY_NIGHT);
                     } else {
-                        buffer.setCell(px, py, ascii ? ' ' : (dx % 2 == 0 ? '\u25E2' : '\u25E3'),
-                            ColorPalette.HIGHLIGHT, ascii ? ColorPalette.BG_DEFAULT : baseGrassBg);
+                        buffer.setCell(px, py, ascii ? ' ' : (dx == 1 ? '\uF521' : '\u2591'),
+                            ColorPalette.HIGHLIGHT, ascii ? ColorPalette.BG_DEFAULT : ColorPalette.SKY_NIGHT);
                     }
                     continue;
                 }
@@ -867,11 +882,21 @@ public final class GameEngine {
                             char ch = ((hash + dx + dy) % 3 == 0) ? '"' : ',';
                             buffer.setCell(px, py, ch, bladeColor, ColorPalette.BG_DEFAULT);
                         } else {
-                            boolean flower = ((hash + dx * 3 + dy * 5) % 19 == 0);
-                            char wedge = ((hash + dx + dy) % 3 == 0) ? '\u25E2'
-                                : (((hash + dx) % 2 == 0) ? '\u25E3' : '\u2593');
-                            char ch = flower ? '*' : wedge;
-                            TextColor fg = flower ? ColorPalette.HIGHLIGHT : (((hash + dx) % 3 == 0) ? ColorPalette.GRASS_DARK : bladeColor);
+                            // Organic pixelated grass using verified 2x2 quadrants + Nerd Font leaf/flower accents
+                            int variant = (hash + dx * 3 + dy * 5) % 16;
+                            char ch;
+                            TextColor fg;
+                            if (variant == 0) {
+                                ch = '\uF005'; // tiny star flower
+                                fg = ColorPalette.HIGHLIGHT;
+                            } else if (variant == 1) {
+                                ch = '\uF06C'; // Nerd Font leaf tuft
+                                fg = bladeColor;
+                            } else {
+                                char[] quadrants = {'\u2598', '\u259D', '\u259A', '\u259E', '\u2591', '\u2592', '\u2593'};
+                                ch = quadrants[variant % quadrants.length];
+                                fg = (variant % 3 == 0) ? ColorPalette.GRASS_DARK : bladeColor;
+                            }
                             buffer.setCell(px, py, ch, fg, baseGrassBg);
                         }
                     }
@@ -889,8 +914,8 @@ public final class GameEngine {
                         if (ascii) {
                             buffer.setCell(px, py, '#', ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
                         } else {
-                            char ch = (dy == 0 && dx == 0) ? '\u25E4'
-                                : ((dy == 0 && dx == tileW - 1) ? '\u25E5'
+                            char ch = (dy == 0 && dx == 0) ? '\uE0BE'
+                                : ((dy == 0 && dx == tileW - 1) ? '\uE0BC'
                                 : (((dx + dy) % 2 == 0) ? '\u2593' : '\u2588'));
                             buffer.setCell(px, py, ch, labyrinth ? ColorPalette.BORDER : ColorPalette.MUTED, wallBg);
                         }
@@ -899,7 +924,7 @@ public final class GameEngine {
                         if (ascii) {
                             buffer.setCell(px, py, '+', ColorPalette.MP_BAR, ColorPalette.BG_DEFAULT);
                         } else {
-                            char ch = (dx == 0 && dy == 0) ? '+' : '\u2591';
+                            char ch = (dx == 0 && dy == 0) ? '\uF004' : '\u2591';
                             buffer.setCell(px, py, ch, ColorPalette.HIGHLIGHT, ColorPalette.BORDER);
                         }
                     }
@@ -907,7 +932,7 @@ public final class GameEngine {
                         if (ascii) {
                             buffer.setCell(px, py, 'E', ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
                         } else {
-                            char ch = (dx == 0 && dy == 0) ? 'E' : '\u25E2';
+                            char ch = (dx == 0 && dy == 0) ? '\uF06D' : '\u2592';
                             buffer.setCell(px, py, ch, ColorPalette.HIGHLIGHT, ColorPalette.DANGER);
                         }
                     }
@@ -915,7 +940,7 @@ public final class GameEngine {
                         if (ascii) {
                             buffer.setCell(px, py, 'T', ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
                         } else {
-                            char ch = (dx == 0 && dy == 0) ? 'T' : '\u2584';
+                            char ch = (dx == 0 && dy == 0) ? '\uF219' : '\u2584';
                             buffer.setCell(px, py, ch, ColorPalette.BG_DEFAULT, ColorPalette.HIGHLIGHT);
                         }
                     }
@@ -923,7 +948,7 @@ public final class GameEngine {
                         if (ascii) {
                             buffer.setCell(px, py, 'B', ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
                         } else {
-                            char ch = (dx == 0 && dy == 0) ? 'B' : ((dx % 2 == 0) ? '\u25E4' : '\u25E5');
+                            char ch = (dx == 0 && dy == 0) ? '\uF521' : '\u2593';
                             buffer.setCell(px, py, ch, ColorPalette.HIGHLIGHT, ColorPalette.DANGER);
                         }
                     }
@@ -931,7 +956,7 @@ public final class GameEngine {
                         if (ascii) {
                             buffer.setCell(px, py, 'X', ColorPalette.ARCANE, ColorPalette.BG_DEFAULT);
                         } else {
-                            char ch = (dx == 0 && dy == 0) ? 'X' : '\u25C6';
+                            char ch = (dx == 0 && dy == 0) ? '\uF521' : '\uF06D';
                             buffer.setCell(px, py, ch, ColorPalette.HIGHLIGHT, ColorPalette.ARCANE);
                         }
                     }
@@ -939,7 +964,7 @@ public final class GameEngine {
                         if (ascii) {
                             buffer.setCell(px, py, '>', ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
                         } else {
-                            char ch = (dx == 0 && dy == 0) ? '>' : '\u2592';
+                            char ch = (dx == 0 && dy == 0) ? '\uE0B0' : '\u2592';
                             buffer.setCell(px, py, ch, ColorPalette.HIGHLIGHT, ColorPalette.MP_BAR);
                         }
                     }
@@ -992,10 +1017,12 @@ public final class GameEngine {
         buffer.drawSprite(enemyX, enemyY, enemySprite, renderMode, combatVisual.enemyFlash);
 
         if (player.isDefending()) {
-            buffer.drawText(heroX + 2, Math.max(1, heroY - 1), "[SHIELD GUARD]", ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
+            String sh = renderMode == RenderMode.PLAIN_ASCII ? "[SHIELD GUARD]" : "\uF132 SHIELD GUARD \uF132";
+            buffer.drawPill(heroX + 2, Math.max(1, heroY - 1), sh, ColorPalette.BG_DEFAULT, ColorPalette.BORDER, renderMode);
         }
         if (activeEnemy.isDefending()) {
-            buffer.drawText(enemyX + 2, Math.max(1, enemyY - 1), "[ENEMY GUARD]", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            String eg = renderMode == RenderMode.PLAIN_ASCII ? "[ENEMY GUARD]" : "\uF132 ENEMY GUARD \uF132";
+            buffer.drawPill(enemyX + 2, Math.max(1, enemyY - 1), eg, ColorPalette.BG_DEFAULT, ColorPalette.HIGHLIGHT, renderMode);
         } else if (!compact) {
             buffer.drawText(enemyX, Math.max(1, enemyY - 1), enemyTacticHint(activeEnemy), ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
         }
@@ -1034,24 +1061,32 @@ public final class GameEngine {
             buffer.drawBar(baseEnemyX + 12, statsY + 1, 12, activeEnemy.getHp(), activeEnemy.getEffectiveMaxHp(), hpColor(activeEnemy.getHpRatio()), renderMode);
         } else {
             int cardW = (w - 8) / 2;
-            buffer.drawStyledBox(3, statsY, cardW, 5, player.getName() + " (Lv." + player.getLevel() + ")", ColorPalette.HP_HIGH, renderMode);
-            buffer.drawText(5, statsY + 1, String.format("HP %3d/%3d ", player.getHp(), player.getEffectiveMaxHp()), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-            buffer.drawBar(17, statsY + 1, cardW - 17, player.getHp(), player.getEffectiveMaxHp(), hpColor(player.getHpRatio()), renderMode);
-            buffer.drawText(5, statsY + 2, String.format("MP %3d/%3d ", player.getMp(), player.getMaxMp()), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-            buffer.drawBar(17, statsY + 2, cardW - 17, player.getMp(), player.getMaxMp(), ColorPalette.MP_BAR, renderMode);
-            buffer.drawText(5, statsY + 3, String.format("ATK %d  DEF %d  CRIT %d%%  Gold %d",
-                player.getEffectiveAttack(), player.getEffectiveDefense(),
-                Math.round(player.getEffectiveCritChance() * 100), player.getGold()),
+            boolean ascii = renderMode == RenderMode.PLAIN_ASCII;
+            String hpTag = ascii ? "HP " : "\uF004 HP ";
+            String mpTag = ascii ? "MP " : "\uF0E7 MP ";
+            buffer.drawStyledBox(3, statsY, cardW, 5, (ascii ? "" : "\uF521 ") + player.getName() + " (Lv." + player.getLevel() + ")", ColorPalette.HP_HIGH, renderMode);
+            buffer.drawText(5, statsY + 1, String.format("%s%3d/%3d ", hpTag, player.getHp(), player.getEffectiveMaxHp()), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            buffer.drawBar(19, statsY + 1, cardW - 19, player.getHp(), player.getEffectiveMaxHp(), hpColor(player.getHpRatio()), renderMode);
+            buffer.drawText(5, statsY + 2, String.format("%s%3d/%3d ", mpTag, player.getMp(), player.getMaxMp()), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            buffer.drawBar(19, statsY + 2, cardW - 19, player.getMp(), player.getMaxMp(), ColorPalette.MP_BAR, renderMode);
+            buffer.drawText(5, statsY + 3, String.format("ATK %d  %sDEF %d  %sCRIT %d%%  %s%d",
+                player.getEffectiveAttack(),
+                ascii ? "" : "\uF132 ", player.getEffectiveDefense(),
+                ascii ? "" : "\uF0E7 ", Math.round(player.getEffectiveCritChance() * 100),
+                ascii ? "Gold " : "\uF219 ", player.getGold()),
                 ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
 
             int rightX = 5 + cardW;
-            String enemyHeader = activeEnemy.getName() + (activeEnemy.isBoss() ? " [BOSS]" : " [" + activeEnemy.getArchetypeId().toUpperCase() + "]");
+            String enemyHeader = (activeEnemy.isBoss() ? (ascii ? "[BOSS] " : "\uF521 BOSS: ") : "")
+                + activeEnemy.getName() + " [" + activeEnemy.getArchetypeId().toUpperCase() + "]";
             buffer.drawStyledBox(rightX, statsY, cardW, 5, enemyHeader, ColorPalette.DANGER, renderMode);
-            buffer.drawText(rightX + 2, statsY + 1, String.format("HP %3d/%3d ", activeEnemy.getHp(), activeEnemy.getEffectiveMaxHp()), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-            buffer.drawBar(rightX + 14, statsY + 1, cardW - 17, activeEnemy.getHp(), activeEnemy.getEffectiveMaxHp(), hpColor(activeEnemy.getHpRatio()), renderMode);
-            buffer.drawText(rightX + 2, statsY + 2, String.format("ATK %d  DEF %d  SPD %d  Tier: %s",
-                activeEnemy.getEffectiveAttack(), activeEnemy.getEffectiveDefense(), activeEnemy.getSpeed(), tierLabel),
+            buffer.drawText(rightX + 2, statsY + 1, String.format("%s%3d/%3d ", hpTag, activeEnemy.getHp(), activeEnemy.getEffectiveMaxHp()), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            buffer.drawBar(rightX + 16, statsY + 1, cardW - 19, activeEnemy.getHp(), activeEnemy.getEffectiveMaxHp(), hpColor(activeEnemy.getHpRatio()), renderMode);
+            buffer.drawText(rightX + 2, statsY + 2, String.format("ATK %d  %sDEF %d  SPD %d",
+                activeEnemy.getEffectiveAttack(), ascii ? "" : "\uF132 ", activeEnemy.getEffectiveDefense(), activeEnemy.getSpeed()),
                 ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            buffer.drawPill(rightX + cardW - tierLabel.length() - 6, statsY + 2,
+                " " + tierLabel.toUpperCase() + " ", ColorPalette.BG_DEFAULT, tierColor(profile.getTier()), renderMode);
             buffer.drawText(rightX + 2, statsY + 3, "Last Intent: " + (previousEnemyIntent != null ? previousEnemyIntent.getDisplayName() : "Sizing you up..."),
                 ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
         }
@@ -1207,20 +1242,22 @@ public final class GameEngine {
             for (int px = x; px < x + width; px++) {
                 int hash = Math.abs((px * 73856093) ^ (py * 83492791));
                 if (py == grassTop - 1) {
-                    int mod = px % 6;
+                    int mod = px % 8;
                     if (!ascii) {
-                        char wedge = (mod == 0) ? '\u25E2' : (mod == 5 ? '\u25E3' : '\u2584');
-                        buffer.setCell(px, py, wedge, ridgeColor, ColorPalette.BG_DEFAULT);
-                    } else if (mod != 3) {
+                        // Powerline diagonal wedges form crisp symmetrical mountain slopes
+                        char ch = (mod == 0) ? '\uE0BA' : (mod == 7 ? '\uE0B8' : '\u2588');
+                        buffer.setCell(px, py, ch, ridgeColor, ColorPalette.BG_DEFAULT);
+                    } else if (mod != 4) {
                         buffer.setCell(px, py, '^', ridgeColor, ColorPalette.BG_DEFAULT);
                     }
-                } else if (py == grassTop - 2 && (px % 6 >= 1 && px % 6 <= 4)) {
+                } else if (py == grassTop - 2 && (px % 8 >= 1 && px % 8 <= 6)) {
                     if (!ascii) {
-                        char peak = (px % 6 == 1) ? '\u25E2' : (px % 6 == 4 ? '\u25E3' : '\u25B2');
+                        int mod = px % 8;
+                        char peak = (mod == 1) ? '\uE0BA' : (mod == 6 ? '\uE0B8' : '\u2584');
                         buffer.setCell(px, py, peak, labyrinth ? ColorPalette.DANGER : ColorPalette.GRASS_DARK, ColorPalette.BG_DEFAULT);
                     }
                 } else if (hash % 31 == 0) {
-                    char star = ascii ? '.' : (hash % 2 == 0 ? '*' : '\u25E6');
+                    char star = ascii ? '.' : (hash % 2 == 0 ? '\uF005' : '\u2598');
                     TextColor starCol = labyrinth ? ColorPalette.DANGER : ((hash % 2 == 0) ? ColorPalette.BORDER : ColorPalette.HIGHLIGHT);
                     buffer.setCell(px, py, star, starCol, ColorPalette.BG_DEFAULT);
                 }
@@ -1234,13 +1271,24 @@ public final class GameEngine {
                     char ch = (py == grassTop) ? '"' : ((hash % 4 == 0) ? 'v' : ',');
                     buffer.setCell(px, py, ch, (hash % 3 == 0) ? grassTip : ColorPalette.GRASS_DARK, ColorPalette.BG_DEFAULT);
                 } else if (py == grassTop) {
-                    char ch = (px % 3 == 0) ? '\u25E2' : ((px % 3 == 1) ? '\u25E3' : '\u2584');
-                    buffer.setCell(px, py, ch, grassTip, ColorPalette.BG_DEFAULT);
+                    // Organic ragged top edge of grass horizon using verified sub-pixel quadrants
+                    char[] topEdge = {'\u2584', '\u2596', '\u2597', '\u259A', '\u259E'};
+                    buffer.setCell(px, py, topEdge[hash % topEdge.length], grassTip, ColorPalette.BG_DEFAULT);
                 } else {
-                    boolean flower = (hash % 29 == 0);
-                    boolean tuft = (hash % 4 == 0);
-                    char ch = flower ? '*' : (tuft ? ((hash % 2 == 0) ? '\u25E2' : '\u25E3') : '\u2592');
-                    TextColor fg = flower ? ColorPalette.HIGHLIGHT : ((hash % 3 == 0) ? grassTip : ColorPalette.GRASS_DARK);
+                    int mod = hash % 28;
+                    char ch;
+                    TextColor fg;
+                    if (mod == 0) {
+                        ch = '\uF005'; // tiny blossom
+                        fg = ColorPalette.HIGHLIGHT;
+                    } else if (mod == 1 || mod == 2) {
+                        ch = '\uF06C'; // Nerd Font leaf tuft
+                        fg = grassTip;
+                    } else {
+                        char[] grassPixels = {'\u2598', '\u259D', '\u2596', '\u2597', '\u2592', '\u2593', '\u2591'};
+                        ch = grassPixels[hash % grassPixels.length];
+                        fg = (hash % 3 == 0) ? grassTip : ColorPalette.GRASS_DARK;
+                    }
                     buffer.setCell(px, py, ch, fg, grassBase);
                 }
             }
@@ -1297,8 +1345,9 @@ public final class GameEngine {
     private void renderSummaryScreen(ScreenBuffer buffer, String heading, TextColor color) {
         int w = buffer.getWidth();
         int h = buffer.getHeight();
-        buffer.drawStyledBox(0, 0, w, h, heading, color, renderMode);
-        buffer.drawText(4, 3, heading, color, ColorPalette.BG_DEFAULT);
+        boolean ascii = renderMode == RenderMode.PLAIN_ASCII;
+        buffer.drawStyledBox(0, 0, w, h, (ascii ? "" : "\uF091 ") + heading, color, renderMode);
+        buffer.drawPill(4, 3, " " + heading + " ", ColorPalette.BG_DEFAULT, color, renderMode);
         buffer.drawText(4, 5, statusBanner, ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
         buffer.drawText(4, 7, String.format("Hero Level: %d  |  Gold: %d  |  Encounters: %d  |  Victories: %d",
             player.getLevel(), player.getGold(), telemetry.getCompletedEncounterCount(), telemetry.getVictoryCount()),

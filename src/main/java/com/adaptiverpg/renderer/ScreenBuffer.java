@@ -189,6 +189,19 @@ public final class ScreenBuffer {
         drawText(x, y, text, fg, bg);
     }
 
+    public void drawPill(int x, int y, String text, TextColor fg, TextColor pillBg, RenderMode mode) {
+        if (text == null) {
+            return;
+        }
+        if (mode == RenderMode.PLAIN_ASCII) {
+            drawText(x, y, "[" + text + "]", pillBg, ColorPalette.BG_DEFAULT);
+            return;
+        }
+        setCell(x, y, '\uE0B6', pillBg, ColorPalette.BG_DEFAULT);
+        drawText(x + 1, y, text, fg, pillBg);
+        setCell(x + 1 + text.length(), y, '\uE0B4', pillBg, ColorPalette.BG_DEFAULT);
+    }
+
     public void fillRect(int x, int y, int rectWidth, int rectHeight, char ch, TextColor fg, TextColor bg) {
         for (int ry = y; ry < y + rectHeight; ry++) {
             for (int rx = x; rx < x + rectWidth; rx++) {

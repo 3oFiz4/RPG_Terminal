@@ -176,7 +176,10 @@ public final class GameLoop {
     ) throws IOException {
         GameEngine.CombatVisualState visual = engine.getCombatVisual();
         boolean isFireball = "fireball".equals(action.getAbilityId());
-        String fxText = isFireball ? "((***FIRE***))" : ">>> SLASH! >>>";
+        boolean ascii = engine.getRenderMode() == com.adaptiverpg.renderer.RenderMode.PLAIN_ASCII;
+        String fxText = isFireball
+            ? (ascii ? "((***FIRE***))" : "(( \uF06D\uF06D FIREBALL \uF06D\uF06D ))")
+            : (ascii ? ">>> SLASH! >>>" : "\uF0E7 >>> SLASH! >>> \uF0E7");
         TextColor fxColor = isFireball ? ColorPalette.DANGER : timing.color();
 
         if (isFireball) {
