@@ -1,0 +1,120 @@
+@startuml AdaptiveTerminalRPG_Architecture_Flow
+title Adaptive Terminal RPG (Mythic Labyrinth) — UML Activity Flowchart & Layered Architecture
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam activity {
+  BackgroundColor #F8FAFC
+  BorderColor #334155
+  FontColor #0F172A
+  DiamondBackgroundColor #FEF3C7
+  DiamondBorderColor #B45309
+}
+skinparam partition {
+  BackgroundColor #F1F5F9
+  BorderColor #64748B
+  FontStyle bold
+}
+
+|Main|
+start
+:Main.main(args);
+:parseArgs(args) -> GameConfig;
+:Init TerminalRenderer, GameEngine,\nInputHandler, GameLoop;
+
+|GameLoop|
+:renderer.initialize();
+:GameLoop.run();
+
+while (engine.isRunning()?) is (true)
+  |Renderer & Input|
+  if (renderer.handleResizeIfNeeded()?) then (yes)
+    :engine.markDirty();
+  endif
+
+  if (engine.isDirty()?) then (yes)
+    |GameEngine|
+    :Compose UI onto ScreenBuffer\n(HUD, WorldMap / Combat / Inventory);
+    |Renderer & Input|
+    :renderer.render(ScreenBuffer)\nDelta Cell Diffing -> Lanterna TerminalScreen;
+    |GameEngine|
+    :engine.clearDirty();
+  endif
+
+  |Renderer & Input|
+  :action = inputHandler.readNextAction()\n(Blocking KeyStroke -> InputAction);
+
+  if (action == QUIT?) then (yes)
+    |GameEngine|
+    :engine.handleInput(QUIT);
+    break
+  endif
+
+  |GameEngine|
+  if (state == COMBAT?) then (yes)
+    :timedAction = resolveTimedOffensiveAction(action);
+    if (timedAction != null?) then (Offensive Action)
+      |GameLoop|
+      :runInteractiveCombatTurn(timedAction);
+      :Fetch DifficultyProfile from DifficultyController;
+      :runStrikeTimingMiniGame(timedAction, profile)\n(1..4 dynamic Yellow-zone sliders);
+      :engine.recordInteractiveSliderOutcome();
+      :runEnemyParrySlider(profile, playerWasPerfect);
+
+      |CombatEngine & EnemyAI|
+      :engine.executeInteractivePlayerPhase()\n-> CombatEngine + DamageCalculator;
+
+      |GameLoop|
+      :animatePlayerAttack() + SoundManager cues;
+
+      if (playerPhase.isEncounterEnded()?) then (yes)
+        :Check level up -> SoundManager.playLevelUp();
+      else (no, Enemy survives)
+        :runEnemyAttackSlider(profile);
+        :runParryWindow(profile)\n(Reactive [SPACE] Yellow-zone Parry);
+
+        |CombatEngine & EnemyAI|
+        :EnemyDecisionPolicy.decide()\n(EnemyAI + PlayerTendencyTracker);
+        :engine.executeInteractiveEnemyPhase()\n-> CombatResult;
+
+        |GameLoop|
+        :animateEnemyAttack() + SoundManager cues;
+      endif
+
+      |GameEngine|
+      :finalizeInteractiveTurn(action, finalResult, reactionMs);
+
+      if (CombatResult != ONGOING?) then (Encounter Ended)
+        |Analytics (Bayesian)|
+        :Build EncounterTelemetry\n(reactionMs, slider misses, decision quality, HP ratio);
+        :FeatureExtractor.extract() -> 5 discrete features;
+        :BayesianEstimator.updateFromEncounter()\n(Log-space Naive Bayes + Laplace smoothing);
+        :Update PlayerSkillModel\n(BEGINNER / INTERMEDIATE / ADVANCED);
+        :DifficultyController.update(skillModel, victory, hpRatio)\n(Anti-pressure damping + hysteresis);
+        :Produce next DifficultyProfile\n(Noob .. Apollyon 2.30x);
+
+        |GameEngine|
+        :Transition GameState\n(VICTORY / EXPLORATION / GAME_OVER);
+      endif
+
+    else (Non-offensive: Defend / Item / Flee / Menu)
+      :engine.handleInput(action)\n(Submenu navigation, Potions, Defend, Flee);
+    endif
+  else (MAIN_MENU / EXPLORATION / INVENTORY / VICTORY / GAME_OVER)
+    :engine.handleInput(action);
+    note right
+      State transitions enforced by
+      GameState.canTransitionTo():
+      - MAIN_MENU -> EXPLORATION
+      - EXPLORATION <-> INVENTORY
+      - EXPLORATION -> COMBAT (WorldMap encounters/bosses)
+      - SaveManager (Save / Load properties)
+    end note
+  endif
+endwhile (false)
+
+|GameLoop|
+:finally: renderer.close()\n(Stop Lanterna screen & restore terminal);
+stop
+
+@enduml
