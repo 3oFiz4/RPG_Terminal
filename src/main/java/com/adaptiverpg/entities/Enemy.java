@@ -27,6 +27,21 @@ public abstract class Enemy extends Entity {
     private double hpMultiplier = 1.0;
     private final boolean boss;
     private final String title;
+    private double stageAttack = 1.0;
+    private double stageHp = 1.0;
+    private String stageName;
+
+    /** Makes enemies tougher the deeper the stage (0-based). */
+    public void scaleForStage(int stage) {
+        this.stageAttack = 1.30 + 0.16 * stage;
+        this.stageHp = 1.45 + 0.30 * stage;
+        setHpDirectly(getEffectiveMaxHp());
+    }
+
+    public void rename(String name) { this.stageName = name; }
+
+    @Override
+    public String getName() { return stageName != null ? stageName : super.getName(); }
 
     protected Enemy(
         String archetypeId,
@@ -109,7 +124,7 @@ public abstract class Enemy extends Entity {
 
     @Override
     public int getEffectiveMaxHp() {
-        return Math.max(1, (int) Math.round(getMaxHp() * hpMultiplier));
+        return Math.max(1, (int) Math.round(getMaxHp() * hpMultiplier * stageHp));
     }
 
     public double getDamageMultiplier() { return damageMultiplier; }
@@ -119,7 +134,7 @@ public abstract class Enemy extends Entity {
 
     @Override
     public int getEffectiveAttack() {
-        return Math.max(1, (int) Math.round(getBaseAttack() * damageMultiplier));
+        return Math.max(1, (int) Math.round(getBaseAttack() * damageMultiplier * stageAttack));
     }
 
     @Override

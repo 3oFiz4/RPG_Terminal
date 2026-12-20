@@ -21,6 +21,9 @@ public final class SoundManager {
 
     private final AtomicBoolean enabled;
     private final ExecutorService executor;
+    private final java.util.Random random = new java.util.Random();
+    /** Pitch multiplier of the effect being played (only touched by the synth thread). */
+    private static double pitch = 1.0;
 
     public SoundManager(boolean initiallyEnabled) {
         boolean canPlay = initiallyEnabled && !GraphicsEnvironment.isHeadless();
@@ -62,7 +65,11 @@ public final class SoundManager {
 
     public void playEncounter() {
         playAsync(() -> {
-            double[] notes = {329.63, 392.00, 493.88, 659.25, 783.99};
+            double[] notes = new double[][]{
+                {329.63, 392.00, 493.88, 659.25, 783.99},
+                {783.99, 622.25, 783.99, 622.25, 932.33},
+                {220.00, 261.63, 311.13, 369.99, 440.00}
+            }[random.nextInt(3)];
             for (double f : notes) {
                 playTone(f, 55, 0.22, Wave.SQUARE);
             }
@@ -143,8 +150,14 @@ public final class SoundManager {
 
     public void playVictory() {
         playAsync(() -> {
-            double[] notes = {523.25, 523.25, 523.25, 659.25, 783.99, 1046.50};
-            int[] dur = {80, 80, 80, 120, 100, 220};
+            int pick = random.nextInt(3);
+            double[] notes = new double[][]{
+                {523.25, 523.25, 523.25, 659.25, 783.99, 1046.50},
+                {392.00, 523.25, 659.25, 783.99, 659.25, 1046.50},
+                {659.25, 587.33, 659.25, 880.00, 987.77, 1318.51}
+            }[pick];
+            int[] dur = new int[][]{{80, 80, 80, 120, 100, 220}, {70, 70, 70, 130, 80, 240},
+                {90, 70, 90, 110, 110, 250}}[pick];
             for (int i = 0; i < notes.length; i++) {
                 playTone(notes[i], dur[i], 0.22, Wave.SQUARE);
             }
@@ -170,6 +183,8 @@ public final class SoundManager {
                 return;
             }
             try {
+                // Nada tiap efek sedikit berbeda supaya tidak monoton.
+                pitch = Math.pow(2.0, (random.nextInt(7) - 3) / 12.0);
                 job.run();
             } catch (Throwable ignored) {
                 // Never disrupt gameplay if audio subsystem fails.
@@ -188,6 +203,8 @@ public final class SoundManager {
     }
 
     private static void playSweep(double startHz, double endHz, int durationMs, double volume, Wave wave) {
+        startHz *= pitch;
+        endHz *= pitch;
         int samples = (int) ((durationMs / 1000.0) * SAMPLE_RATE);
         if (samples <= 0) {
             return;

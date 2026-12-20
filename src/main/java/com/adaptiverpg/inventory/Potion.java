@@ -42,6 +42,10 @@ public final class Potion extends Item {
         return new Potion("heroic_draught", "Heroic Draught", "Restores 120 HP & 60 MP.", 120, 60);
     }
 
+    public static Potion magicPower() {
+        return new Potion("magic_power", "Magic Power", "+50 MP, ATK +10 sampai 1 pertarungan selesai.", 0, 50);
+    }
+
     public static Optional<Potion> byId(String id) {
         if (id == null) return Optional.empty();
         return switch (id) {
@@ -49,6 +53,7 @@ public final class Potion extends Item {
             case "greater_health_potion" -> Optional.of(greaterHealthPotion());
             case "mana_potion" -> Optional.of(manaPotion());
             case "elixir_of_clarity" -> Optional.of(elixirOfClarity());
+            case "magic_power" -> Optional.of(magicPower());
             case "heroic_draught" -> Optional.of(heroicDraught());
             default -> Optional.empty();
         };

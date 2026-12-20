@@ -57,6 +57,12 @@ public final class SaveManager {
             props.setProperty("inventory." + slot.item().getId(), String.valueOf(slot.quantity()));
         }
 
+        props.setProperty("pets.owned", player.getPets().stream().map(Enum::name)
+            .collect(java.util.stream.Collectors.joining(",")));
+        props.setProperty("pets.active", player.getActivePet() == null ? "" : player.getActivePet().name());
+        props.setProperty("player.skills", player.getAbilities().stream().map(a -> a.getId())
+            .collect(java.util.stream.Collectors.joining(",")));
+        props.setProperty("map.cleared", map.exportCleared());
         props.setProperty("map.stage", String.valueOf(map.getCurrentStage()));
         props.setProperty("map.x", String.valueOf(map.getPlayerX()));
         props.setProperty("map.y", String.valueOf(map.getPlayerY()));
@@ -113,9 +119,25 @@ public final class SaveManager {
             Armor.byId(itemId).ifPresent(a -> player.getInventory().addItem(a, qty));
         }
 
+        player.resetCompanionsAndSkills();
+        for (String name : props.getProperty("pets.owned", "").split(",")) {
+            for (com.adaptiverpg.entities.Pet pet : com.adaptiverpg.entities.Pet.values()) {
+                if (pet.name().equals(name)) {
+                    player.addPet(pet);
+                }
+                if (pet.name().equals(props.getProperty("pets.active", ""))) {
+                    player.setActivePet(pet);
+                }
+            }
+        }
+        for (String id : props.getProperty("player.skills", "").split(",")) {
+            com.adaptiverpg.combat.AbilityCatalog.bossSkillById(id).ifPresent(player::learnAbility);
+        }
+
         int stage = parseInt(props, "map.stage", 0);
         int mx = parseInt(props, "map.x", 2);
         int my = parseInt(props, "map.y", 4);
+        map.restoreCleared(props.getProperty("map.cleared", ""));
         map.setStage(stage, mx, my);
 
         double pBeg = parseDouble(props, "bayes.beginner", 0.50);

@@ -17,6 +17,12 @@ import com.adaptiverpg.combat.CombatEngine;
 import com.adaptiverpg.combat.CombatResult;
 import com.adaptiverpg.entities.Enemy;
 import com.adaptiverpg.entities.Player;
+import com.adaptiverpg.entities.Pet;
+import com.adaptiverpg.renderer.PetArt;
+import com.adaptiverpg.renderer.HeroLook;
+import com.adaptiverpg.renderer.WeaponFx;
+import com.adaptiverpg.renderer.BossArt;
+import com.adaptiverpg.renderer.Element;
 import com.adaptiverpg.entities.enemies.EnemyFactory;
 import com.adaptiverpg.input.InputAction;
 import com.adaptiverpg.inventory.Armor;
@@ -25,6 +31,10 @@ import com.adaptiverpg.inventory.Item;
 import com.adaptiverpg.inventory.Potion;
 import com.adaptiverpg.inventory.Weapon;
 import com.adaptiverpg.renderer.ColorPalette;
+import com.adaptiverpg.renderer.CombatFx;
+import com.adaptiverpg.renderer.DungeonArt;
+import com.adaptiverpg.renderer.PixelArt;
+import com.adaptiverpg.renderer.PixelCanvas;
 import com.adaptiverpg.renderer.RenderMode;
 import com.adaptiverpg.renderer.ScreenBuffer;
 import com.adaptiverpg.renderer.Sprite;
@@ -34,6 +44,8 @@ import com.googlecode.lanterna.TextColor;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
@@ -88,7 +100,32 @@ public final class GameEngine {
         private String enemySliderTitle = "ENEMY SLIDER!";
         private String enemySliderStatus = "";
 
+        private CombatFx.Kind fx = CombatFx.Kind.NONE;
+        private double fxProgress;
+        private boolean fxOnEnemy;
+        private boolean fxCrit;
+        private int shake;
+        private double enemyDissolve;
+        private double heroDissolve;
+
+        public void setFx(CombatFx.Kind kind, double progress, boolean onEnemy, boolean crit) {
+            this.fx = kind;
+            this.fxProgress = progress;
+            this.fxOnEnemy = onEnemy;
+            this.fxCrit = crit;
+        }
+        private Element element = Element.NEUTRAL;
+        public void setElement(Element next) { this.element = next; }
+        public void setShake(int offset) { this.shake = offset; }
+        public void setEnemyDissolve(double amount) { this.enemyDissolve = amount; }
+        public void setHeroDissolve(double amount) { this.heroDissolve = amount; }
+
         public void reset() {
+            this.fx = CombatFx.Kind.NONE;
+            this.fxProgress = 0.0;
+            this.shake = 0;
+            this.enemyDissolve = 0.0;
+            this.heroDissolve = 0.0;
             this.heroOffsetX = 0;
             this.enemyOffsetX = 0;
             this.heroFlash = null;
@@ -217,7 +254,7 @@ public final class GameEngine {
     private EnemyIntent previousEnemyIntent;
     private CombatSubMenu combatSubMenu = CombatSubMenu.ROOT;
     private final Deque<String> combatLog = new ArrayDeque<>();
-    private String statusBanner = "Welcome! Press [1] to begin your mythic journey.";
+    private String statusBanner = "Selamat datang! Tekan [1] untuk memulai petualangan.";
     private boolean running = true;
     private boolean dirty = true;
     private boolean labyrinthConquered = false;
@@ -257,6 +294,33 @@ public final class GameEngine {
     public SoundManager getSoundManager() { return soundManager; }
     public CombatVisualState getCombatVisual() { return combatVisual; }
 
+    private long victoryStartedAt;
+
+    private void renderVictory(ScreenBuffer buffer) {
+        if (renderMode == RenderMode.PLAIN_ASCII) {
+            buffer.drawText(Math.max(0, buffer.getWidth() / 2 - 6), buffer.getHeight() / 2, "*** VICTORY ***",
+                ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            return;
+        }
+        com.adaptiverpg.renderer.PixelCanvas canvas =
+            new com.adaptiverpg.renderer.PixelCanvas(buffer.getWidth(), buffer.getHeight());
+        com.adaptiverpg.renderer.VictoryFx.draw(canvas, System.currentTimeMillis() - victoryStartedAt);
+        canvas.flush(buffer, 0, 0);
+    }
+
+    private void renderGameOver(ScreenBuffer buffer) {
+        if (renderMode == RenderMode.PLAIN_ASCII) {
+            renderSummaryScreen(buffer, "GAME OVER", ColorPalette.DANGER);
+            return;
+        }
+        com.adaptiverpg.renderer.PixelCanvas canvas =
+            new com.adaptiverpg.renderer.PixelCanvas(buffer.getWidth(), buffer.getHeight());
+        com.adaptiverpg.renderer.DefeatFx.draw(canvas, gearedHero(), System.currentTimeMillis() - victoryStartedAt);
+        canvas.flush(buffer, 0, 0);
+        button(buffer, buffer.getWidth() / 2 - 15, buffer.getHeight() - 5, 30, 3, "LANJUT [Enter]",
+            ColorPalette.HIGHLIGHT, InputAction.CONFIRM);
+    }
+
     public void transitionTo(GameState next) {
         if (next == state) {
             return;
@@ -266,6 +330,9 @@ public final class GameEngine {
         }
         this.state = next;
         this.dirty = true;
+        if (next == GameState.VICTORY || next == GameState.GAME_OVER) {
+            victoryStartedAt = System.currentTimeMillis();
+        }
     }
 
     public void handleInput(InputAction action) {
@@ -278,21 +345,21 @@ public final class GameEngine {
         }
         if (action == InputAction.TOGGLE_RENDER_MODE) {
             this.renderMode = renderMode.next();
-            this.statusBanner = "Render mode: " + renderMode.getDisplayName();
+            this.statusBanner = "Tampilan: " + renderMode.getDisplayName();
             soundManager.playMenuSelect();
             this.dirty = true;
             return;
         }
         if (action == InputAction.TOGGLE_DIFFICULTY_MODE) {
             GameConfig.DifficultyMode nextMode = difficultyController.cycleMode();
-            this.statusBanner = "Difficulty mode: " + nextMode + " (" + difficultyController.getCurrentProfile().getTier().getDisplayName() + ")";
+            this.statusBanner = "Kesulitan: " + nextMode + " (" + difficultyController.getCurrentProfile().getTier().getDisplayName() + ")";
             soundManager.playMenuSelect();
             this.dirty = true;
             return;
         }
         if (action == InputAction.TOGGLE_SOUND) {
             boolean on = soundManager.toggle();
-            this.statusBanner = "Sound effects: " + (on ? "ON" : "OFF");
+            this.statusBanner = "Suara: " + (on ? "NYALA" : "MATI");
             this.dirty = true;
             return;
         }
@@ -391,6 +458,259 @@ public final class GameEngine {
         recordTurnAndHandleEnd(action, result, reactionMs);
     }
 
+    /** Monster tile {x, y} waiting for the fight/run choice, or being fought. */
+    private int[] pendingMonster;
+    private int[] engagedMonster;
+    private final Set<String> escaped = new HashSet<>();
+
+    private boolean shopOpen;
+
+    private boolean weaponShop;
+    private int shopPage;
+
+    private void buyOrEquip(Weapon weapon) {
+        if (weapon.getId().equals(player.getEquippedWeapon().getId())) {
+            statusBanner = weapon.getName() + " sedang dipakai.";
+            return;
+        }
+        boolean owned = player.getInventory().getQuantity(weapon.getId()) > 0;
+        int price = weapon.getAttackBonus() * 8;
+        if (!owned && !player.spendGold(price)) {
+            statusBanner = "Koin kurang. Harga " + weapon.getName() + " " + price + " gold.";
+            return;
+        }
+        player.getInventory().addItem(player.getEquippedWeapon(), 1);
+        if (owned) {
+            player.getInventory().removeItem(weapon.getId(), 1);
+        }
+        player.equipWeapon(weapon);
+        soundManager.playLevelUp();
+        statusBanner = (owned ? "Memakai " : "Membeli ") + weapon.getName() + "!";
+    }
+
+    private void renderWeaponShop(ScreenBuffer buffer) {
+        int w = buffer.getWidth();
+        buffer.fillRect(0, 0, w, buffer.getHeight(), ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        List<Weapon> stock = Weapon.chestPool();
+        int pages = (stock.size() + 5) / 6;
+        buffer.drawText(3, 1, "TOKO SENJATA   Gold: " + player.getGold() + "   Halaman " + (shopPage + 1) + "/" + pages,
+            ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        button(buffer, 100, 0, 22, 3, "< TOKO PET", ColorPalette.BORDER, InputAction.LEFT);
+        button(buffer, 124, 0, 22, 3, "KEMBALI [Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+        for (int i = 0; i < 6 && shopPage * 6 + i < stock.size(); i++) {
+            Weapon wpn = stock.get(shopPage * 6 + i);
+            int x = 2 + (i % 3) * 49;
+            int y = 3 + (i / 3) * 18;
+            boolean active = wpn.getId().equals(player.getEquippedWeapon().getId());
+            boolean owned = player.getInventory().getQuantity(wpn.getId()) > 0;
+            Element element = Element.of(null, wpn.getId());
+            buffer.drawStyledBox(x, y, 47, 17, wpn.getName(),
+                active ? ColorPalette.SUCCESS : ColorPalette.BORDER, renderMode);
+            PixelCanvas c = new PixelCanvas(45, 13);
+            c.clear(0x1C1630);
+            c.glow(32, 13, 16, element.mid, 0.35);
+            Sprite look = PixelArt.upscale(HeroLook.build(spriteLoader.getOrLoadBuiltIn("hero"), wpn.getId(),
+                player.getEquippedArmor().getId()));
+            PixelArt.sprite(c, look, 0, -1, 1, -1, 0.0);
+            c.flush(buffer, x + 1, y + 1);
+            buffer.drawText(x + 2, y + 14, "ATK +" + wpn.getAttackBonus() + "   Crit "
+                + Math.round(wpn.getCritBonus() * 100) + "%", ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            button(buffer, x + 2, y + 15, 43, 1,
+                "[" + (i + 1) + "] " + (active ? "DIPAKAI" : owned ? "PAKAI" : "BELI " + wpn.getAttackBonus() * 8 + " gold"),
+                active ? ColorPalette.SUCCESS : owned ? ColorPalette.BORDER : ColorPalette.HIGHLIGHT, NUMBERS[i]);
+        }
+        button(buffer, 2, 39, 30, 3, "HALAMAN BERIKUTNYA", ColorPalette.BORDER, InputAction.DOWN);
+        buffer.drawText(36, 40, clip(statusBanner, w - 40), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+    }
+
+    private void handleShopInput(InputAction action) {
+        dirty = true;
+        if (action == InputAction.CANCEL || action == InputAction.OPEN_SHOP) {
+            shopOpen = false;
+            return;
+        }
+        if (action == InputAction.LEFT || action == InputAction.RIGHT) {
+            weaponShop = !weaponShop;
+            return;
+        }
+        int idx = optionIndex(action);
+        if (weaponShop) {
+            List<Weapon> stock = Weapon.chestPool();
+            int pages = (stock.size() + 5) / 6;
+            if (action == InputAction.UP || action == InputAction.DOWN) {
+                shopPage = (shopPage + (action == InputAction.DOWN ? 1 : pages - 1)) % pages;
+            } else if (idx >= 0 && idx < 6 && shopPage * 6 + idx < stock.size()) {
+                buyOrEquip(stock.get(shopPage * 6 + idx));
+            }
+            return;
+        }
+        if (idx == 0) {
+            if (!player.spendGold(Pet.EGG_PRICE)) {
+                statusBanner = "Koin kurang. Harga telur " + Pet.EGG_PRICE + " gold.";
+                return;
+            }
+            Pet pet = Pet.hatch(random);
+            if (player.addPet(pet)) {
+                player.setActivePet(pet);
+                soundManager.playLevelUp();
+                statusBanner = "Telur menetas: " + pet.getTitle() + " [" + pet.getRarity() + "]!";
+            } else {
+                player.grantRewards(0, Pet.EGG_PRICE / 2);
+                statusBanner = "Dapat " + pet.getTitle() + " lagi, koin kembali " + Pet.EGG_PRICE / 2 + ".";
+            }
+        } else if (idx >= 1 && idx <= Pet.values().length) {
+            Pet pet = Pet.values()[idx - 1];
+            if (player.getPets().contains(pet)) {
+                player.setActivePet(pet);
+                statusBanner = pet.getTitle() + " sekarang menemanimu.";
+            }
+        }
+    }
+
+    /** Toko bergaya kartu koleksi: setiap pet tampil dengan gambarnya. */
+    private void renderShopCards(ScreenBuffer buffer) {
+        int w = buffer.getWidth();
+        buffer.fillRect(0, 0, w, buffer.getHeight(), ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(0, 0, w, buffer.getHeight(), "TOKO PET", ColorPalette.HIGHLIGHT, renderMode);
+        buffer.drawText(3, 2, "Koleksi " + player.getPets().size() + "/" + Pet.values().length
+            + "     Gold: " + player.getGold(), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        InputAction[] picks = {InputAction.OPTION_2, InputAction.OPTION_3, InputAction.OPTION_4,
+            InputAction.OPTION_5, InputAction.OPTION_6, InputAction.OPTION_7};
+        int cw = 46;
+        int left = (w - (3 * cw + 4)) / 2;
+        for (Pet pet : Pet.values()) {
+            int i = pet.ordinal();
+            int x = left + (i % 3) * (cw + 2);
+            int y = 3 + (i / 3) * 17;
+            boolean owned = player.getPets().contains(pet);
+            boolean active = player.getActivePet() == pet;
+            TextColor rarity = switch (pet.getRarity()) {
+                case "LEGENDARIS" -> ColorPalette.HIGHLIGHT;
+                case "EPIK" -> ColorPalette.ARCANE;
+                default -> ColorPalette.BORDER;
+            };
+            buffer.drawStyledBox(x, y, cw, 16, pet.getTitle(), active ? ColorPalette.SUCCESS : rarity, renderMode);
+            petImage(buffer, pet, x + (cw - 22) / 2, y + 1, owned ? 0 : 0.35);
+            buffer.drawText(x + 3, y + 10, pet.getRarity() + "  (peluang " + pet.getChance() + "%)",
+                rarity, ColorPalette.BG_DEFAULT);
+            buffer.drawText(x + 3, y + 11, "Serang " + pet.getDamage() + "   Pulih HP " + pet.getHeal()
+                + "   Mana " + pet.getMana(), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            button(buffer, x + 3, y + 12, cw - 6, 3,
+                (active ? "SEDANG DIPAKAI" : owned ? "PAKAI" : "BELUM PUNYA") + " [" + (i + 2) + "]",
+                active ? ColorPalette.SUCCESS : owned ? ColorPalette.HIGHLIGHT : ColorPalette.STONE_DARK, picks[i]);
+        }
+        button(buffer, left, 37, 46, 3, "BELI TELUR MISTERI  " + Pet.EGG_PRICE + " gold [1]",
+            ColorPalette.HIGHLIGHT, InputAction.OPTION_1);
+        buffer.drawText(left + 50, 38, clip(statusBanner, 58), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        button(buffer, w - left - 24, 37, 24, 3, "KEMBALI [Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+    }
+
+    /** Gambar pet 22x9 sel; dim > 0 meredupkan pet yang belum dimiliki. */
+    private void petImage(ScreenBuffer buffer, Pet pet, int col, int row, double dim) {
+        PixelCanvas c = new PixelCanvas(22, 9);
+        c.clear(0x1C1630);
+        PixelArt.sprite(c, PetArt.sprite(pet.ordinal()), 1, 1, 1, -1, 0.0);
+        if (dim > 0) {
+            for (int y = 0; y < c.height(); y++) {
+                for (int x = 0; x < c.width(); x++) {
+                    c.blend(x, y, 0x000000, dim);
+                }
+            }
+        }
+        c.flush(buffer, col, row);
+    }
+
+    private void renderShop(ScreenBuffer buffer) {
+        if (renderMode != RenderMode.PLAIN_ASCII && buffer.getWidth() >= 146 && buffer.getHeight() >= 42) {
+            if (weaponShop) {
+                renderWeaponShop(buffer);
+                return;
+            }
+            renderShopCards(buffer);
+            button(buffer, 100, 1, 30, 1, "TOKO SENJATA >", ColorPalette.HIGHLIGHT, InputAction.RIGHT);
+            return;
+        }
+        int bw = Math.min(76, buffer.getWidth() - 2);
+        int x = (buffer.getWidth() - bw) / 2;
+        int y = Math.max(0, (buffer.getHeight() - 22) / 2);
+        buffer.fillRect(x, y, bw, 22, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(x, y, bw, 22, "TOKO PET  |  Gold: " + player.getGold(), ColorPalette.HIGHLIGHT, renderMode);
+        button(buffer, x + 3, y + 1, 40, 3, "BELI TELUR MISTERI - " + Pet.EGG_PRICE + " gold [1]",
+            ColorPalette.HIGHLIGHT, InputAction.OPTION_1);
+        button(buffer, x + bw - 19, y + 1, 16, 3, "TUTUP [Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+        InputAction[] picks = {InputAction.OPTION_2, InputAction.OPTION_3, InputAction.OPTION_4,
+            InputAction.OPTION_5, InputAction.OPTION_6, InputAction.OPTION_7};
+        for (Pet pet : Pet.values()) {
+            boolean owned = player.getPets().contains(pet);
+            String mark = player.getActivePet() == pet ? "AKTIF" : owned ? "PAKAI" : "belum";
+            button(buffer, x + 3, y + 4 + pet.ordinal(), bw - 6, 1, String.format("[%d] %-18s %-10s %2d%%  ATK %2d  %s",
+                    pet.ordinal() + 2, pet.getTitle(), pet.getRarity(), pet.getChance(), pet.getDamage(), mark),
+                player.getActivePet() == pet ? ColorPalette.HIGHLIGHT : owned ? ColorPalette.SUCCESS : ColorPalette.MUTED,
+                picks[pet.ordinal()]);
+        }
+        Pet shown = player.getActivePet();
+        if (shown != null && renderMode != RenderMode.PLAIN_ASCII) {
+            PixelCanvas c = new PixelCanvas(22, 9);
+            c.clear(0x100C1C);
+            PixelArt.sprite(c, PetArt.sprite(shown.ordinal()), 1, 1, 1, -1, 0.0);
+            c.flush(buffer, x + (bw - 22) / 2, y + 11);
+        }
+        buffer.drawText(x + 3, y + 20, statusBanner, ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+    }
+
+    public boolean isAwaitingChoice() { return pendingMonster != null; }
+
+    private void resetEncounters() {
+        shopOpen = false;
+        pendingMonster = null;
+        engagedMonster = null;
+        escaped.clear();
+    }
+
+    private static final int[][] STEPS = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+
+    private boolean offerFight(int x, int y) {
+        pendingMonster = new int[]{x, y};
+        soundManager.playEncounter();
+        statusBanner = "Monster di depanmu! [1] Lawan  [2] Kabur";
+        return true;
+    }
+
+    private boolean detectMonster() {
+        int px = worldMap.getPlayerX();
+        int py = worldMap.getPlayerY();
+        Set<String> near = new HashSet<>();
+        for (int[] s : STEPS) {
+            near.add((px + s[0]) + ":" + (py + s[1]));
+        }
+        escaped.retainAll(near);
+        for (int[] s : STEPS) {
+            int x = px + s[0];
+            int y = py + s[1];
+            if (worldMap.isMonster(x, y) && !escaped.contains(x + ":" + y)) {
+                return offerFight(x, y);
+            }
+        }
+        return false;
+    }
+
+    private void handleChoiceInput(InputAction action) {
+        int[] m = pendingMonster;
+        if (action == InputAction.OPTION_1 || action == InputAction.CONFIRM) {
+            pendingMonster = null;
+            engagedMonster = m;
+            beginEncounter(worldMap.getBossIdAt(m[0], m[1])
+                .map(enemyFactory::createBoss)
+                .orElseGet(() -> enemyFactory.createRandom(random)));
+        } else if (action == InputAction.OPTION_2 || action == InputAction.CANCEL) {
+            pendingMonster = null;
+            escaped.add(m[0] + ":" + m[1]);
+            soundManager.playStep();
+            statusBanner = "Kamu kabur. Monsternya masih ada di sana.";
+            dirty = true;
+        }
+    }
+
     private void handleMainMenuInput(InputAction action) {
         switch (action) {
             case OPTION_1, CONFIRM -> {
@@ -398,21 +718,25 @@ public final class GameEngine {
                 this.player = new Player("Hero");
                 this.worldMap = new WorldMap();
                 this.labyrinthConquered = false;
-                this.statusBanner = "Explore with WASD/Arrows. [B] Bosses, [>] Portal to Stage 2, [X] Minotaur!";
+                resetEncounters();
+                player.setPowerBuff(0);
+                this.statusBanner = "Jelajahi gurun dengan WASD. Kalahkan bos [B] untuk membuka portal [>].";
                 transitionTo(GameState.EXPLORATION);
             }
             case OPTION_2 -> {
                 soundManager.playMenuSelect();
                 try {
                     if (saveManager.load(player, worldMap, bayesianEstimator, difficultyController)) {
-                        this.statusBanner = "Loaded saved game (" + worldMap.getStageName() + ").";
+                        resetEncounters();
+                        player.setPowerBuff(0);
+                        this.statusBanner = "Permainan dimuat (" + worldMap.getStageName() + ").";
                         transitionTo(GameState.EXPLORATION);
                     } else {
-                        this.statusBanner = "No save file found. Press [1] to start a new game.";
+                        this.statusBanner = "Belum ada simpanan. Tekan [1] untuk main baru.";
                         dirty = true;
                     }
                 } catch (IOException e) {
-                    this.statusBanner = "Failed to load save: " + e.getMessage();
+                    this.statusBanner = "Gagal memuat: " + e.getMessage();
                     dirty = true;
                 }
             }
@@ -421,6 +745,20 @@ public final class GameEngine {
     }
 
     private void handleExplorationInput(InputAction action) {
+        if (pendingMonster != null) {
+            handleChoiceInput(action);
+            return;
+        }
+        if (shopOpen) {
+            handleShopInput(action);
+            return;
+        }
+        if (action == InputAction.OPEN_SHOP) {
+            shopOpen = true;
+            statusBanner = "Selamat datang di Toko! Panah kiri/kanan: pet atau senjata.";
+            dirty = true;
+            return;
+        }
         int dx = 0;
         int dy = 0;
         switch (action) {
@@ -429,6 +767,7 @@ public final class GameEngine {
             case LEFT -> dx = -1;
             case RIGHT -> dx = 1;
             case OPEN_INVENTORY -> {
+                statusBanner = "Pilih barang dengan klik atau tombol angka.";
                 soundManager.playMenuSelect();
                 transitionTo(GameState.INVENTORY);
                 return;
@@ -437,9 +776,9 @@ public final class GameEngine {
                 try {
                     saveManager.save(player, worldMap, bayesianEstimator, difficultyController);
                     soundManager.playHeal();
-                    statusBanner = "Game saved successfully.";
+                    statusBanner = "Permainan berhasil disimpan.";
                 } catch (IOException e) {
-                    statusBanner = "Save failed: " + e.getMessage();
+                    statusBanner = "Gagal menyimpan: " + e.getMessage();
                 }
                 dirty = true;
                 return;
@@ -454,30 +793,45 @@ public final class GameEngine {
             }
         }
 
+        int tx = worldMap.getPlayerX() + dx;
+        int ty = worldMap.getPlayerY() + dy;
+        if (worldMap.isMonster(tx, ty)) {
+            offerFight(tx, ty);
+            dirty = true;
+            return;
+        }
+        if (dx > 0 && worldMap.getTile(tx, ty) == WorldMap.Tile.PORTAL && worldMap.isBossAlive()) {
+            statusBanner = "Portal terkunci! Kalahkan bos stage ini dulu.";
+            dirty = true;
+            return;
+        }
+
         if (worldMap.movePlayer(dx, dy)) {
             dirty = true;
-            Optional<String> bossId = worldMap.getBossIdAtCurrentTile();
             if (worldMap.tryUsePortal()) {
+                escaped.clear();
                 soundManager.playEncounter();
-                statusBanner = worldMap.getCurrentStage() == 1
-                    ? "Entered STAGE 2: Tartarus Labyrinth! Hunt Hydra, Chimera, Cyclops & the Minotaur [X]!"
-                    : "Returned to STAGE 1: Verdant Pixel Meadow.";
-            } else if (bossId.isPresent()) {
-                soundManager.playEncounter();
-                beginEncounter(enemyFactory.createBoss(bossId.get()));
-            } else if (worldMap.isOnShrine()) {
+                statusBanner = "Masuk " + worldMap.getStageName() + "!";
+                return;
+            }
+            if (worldMap.isOnShrine()) {
                 player.fullRestore();
                 soundManager.playHeal();
-                statusBanner = "Resting at the Healing Shrine restored full HP & MP!";
+                statusBanner = "Healing Shrine memulihkan HP & MP penuh!";
             } else if (worldMap.collectTreasureIfPresent()) {
                 grantChestLoot();
-            } else if (worldMap.triggersEncounter(random)) {
-                soundManager.playEncounter();
-                beginEncounter(enemyFactory.createRandom(random));
             } else {
                 soundManager.playStep();
-                statusBanner = worldMap.getStageName() + " | [I] Inventory  [V] Save  [M] Mode  [N] Sound";
+                statusBanner = worldMap.getStageName() + " | [P] Toko Pet  [I] Inventory  [V] Save  [M] Mode  [N] Sound";
             }
+            detectMonster();
+        }
+    }
+
+    /** Zirah langsung dipakai kalau lebih kuat dari yang sekarang. */
+    private void upgradeArmor(Armor armor) {
+        if (armor.getDefenseBonus() > player.getEquippedArmor().getDefenseBonus()) {
+            player.equipArmor(armor);
         }
     }
 
@@ -503,6 +857,8 @@ public final class GameEngine {
         };
         player.getInventory().addItem(primaryPotion, 1);
         rewardDesc.append(", +").append(primaryPotion.getName());
+        player.getInventory().addItem(Potion.magicPower(), 1);
+        rewardDesc.append(", +Magic Power");
 
         if (tier.ordinal() >= DifficultyTier.PRO.ordinal()) {
             Potion bonusPot = Potion.elixirOfClarity();
@@ -510,40 +866,29 @@ public final class GameEngine {
             rewardDesc.append(" & ").append(bonusPot.getName());
         }
 
-        // Difficulty-scaled rare gear drops
-        if (tier == DifficultyTier.APOLLYON) {
-            if (player.getInventory().getQuantity("mythril_fang") == 0 && !"mythril_fang".equals(player.getEquippedWeapon().getId())) {
-                player.getInventory().addItem(Weapon.mythrilFang(), 1);
-                rewardDesc.append(" + Mythril Fang!");
-            } else if (player.getInventory().getQuantity("minotaur_aegis") == 0 && !"minotaur_aegis".equals(player.getEquippedArmor().getId())) {
-                player.getInventory().addItem(Armor.minotaurAegis(), 1);
-                rewardDesc.append(" + Minotaur Aegis!");
+        // Tiap peti: satu senjata yang belum dimiliki, dan zirah naik satu level.
+        List<Weapon> pool = Weapon.chestPool();
+        pool.removeIf(wpn -> player.getInventory().getQuantity(wpn.getId()) > 0
+            || wpn.getId().equals(player.getEquippedWeapon().getId()));
+        String gear = "";
+        int level = HeroLook.armorLevel(player.getEquippedArmor().getId());
+        // Acak: zirah atau senjata. Tingkat Apollyon selalu memberi senjata.
+        boolean giveArmor = level < 3 && tier != DifficultyTier.APOLLYON && (pool.isEmpty() || random.nextInt(100) < 40);
+        if (!giveArmor && !pool.isEmpty()) {
+            Weapon found = pool.get(random.nextInt(pool.size()));
+            // Tingkat tertinggi selalu memberi Mythril Fang lebih dulu.
+            if (tier == DifficultyTier.APOLLYON && player.getInventory().getQuantity("mythril_fang") == 0
+                    && !"mythril_fang".equals(player.getEquippedWeapon().getId())) {
+                found = Weapon.mythrilFang();
             }
-        } else if (tier.ordinal() >= DifficultyTier.EXTREME.ordinal()) {
-            if (player.getInventory().getQuantity("aegis_spear") == 0 && !"aegis_spear".equals(player.getEquippedWeapon().getId())) {
-                player.getInventory().addItem(Weapon.aegisSpear(), 1);
-                rewardDesc.append(" + Aegis Spear!");
-            } else if (player.getInventory().getQuantity("obsidian_mail") == 0 && !"obsidian_mail".equals(player.getEquippedArmor().getId())) {
-                player.getInventory().addItem(Armor.obsidianMail(), 1);
-                rewardDesc.append(" + Obsidian Mail!");
-            }
-        } else if (tier.ordinal() >= DifficultyTier.PRO.ordinal()) {
-            if (player.getInventory().getQuantity("runic_greatsword") == 0 && !"runic_greatsword".equals(player.getEquippedWeapon().getId())) {
-                player.getInventory().addItem(Weapon.runicGreatsword(), 1);
-                rewardDesc.append(" + Runic Greatsword!");
-            } else if (player.getInventory().getQuantity("obsidian_mail") == 0 && !"obsidian_mail".equals(player.getEquippedArmor().getId())) {
-                player.getInventory().addItem(Armor.obsidianMail(), 1);
-                rewardDesc.append(" + Obsidian Mail!");
-            }
-        } else if (tier.ordinal() >= DifficultyTier.SKILLED.ordinal()) {
-            if (worldMap.getCurrentStage() == 0 && player.getInventory().getQuantity("steel_blade") == 0) {
-                player.getInventory().addItem(Weapon.steelBlade(), 1);
-                rewardDesc.append(" + Steel Blade!");
-            } else if (worldMap.getCurrentStage() == 1 && player.getInventory().getQuantity("knight_plate") == 0) {
-                player.getInventory().addItem(Armor.knightPlate(), 1);
-                rewardDesc.append(" + Knight Plate!");
-            }
+            player.getInventory().addItem(found, 1);
+            gear = "Dapat " + found.getName() + " (pasang di Tas [I])! ";
         }
+        if (giveArmor) {
+            upgradeArmor(level == 1 ? Armor.knightPlate() : Armor.obsidianMail());
+            gear += "Armor naik ke Lv." + (level + 1) + "! ";
+        }
+        rewardDesc.insert(0, gear);
 
         if (tier.ordinal() >= DifficultyTier.ADVANCED.ordinal()) {
             player.heal(20);
@@ -559,6 +904,10 @@ public final class GameEngine {
         this.activeEnemy = Objects.requireNonNull(enemy);
         DifficultyProfile profile = difficultyController.getCurrentProfile();
         profile.applyTo(activeEnemy);
+        activeEnemy.scaleForStage(worldMap.getCurrentStage());
+        if (activeEnemy.isBoss()) {
+            activeEnemy.rename(BossArt.name(worldMap.getTheme()));
+        }
 
         combatEngine.startEncounter(player, activeEnemy);
         this.activeEncounterTelemetry = new EncounterTelemetry(activeEnemy.getArchetypeId());
@@ -691,6 +1040,7 @@ public final class GameEngine {
         previousEnemyIntent = result.getEnemyIntent();
 
         if (result.isEncounterOver()) {
+            player.setPowerBuff(0);
             boolean victory = result.getStatus() == CombatResult.Status.PLAYER_VICTORY;
             boolean fled = result.getStatus() == CombatResult.Status.FLED;
             activeEncounterTelemetry.finish(victory, fled, player.getHpRatio(), player.getMpRatio());
@@ -701,14 +1051,23 @@ public final class GameEngine {
                 difficultyController.update(bayesianEstimator.getCurrentModel(), victory, player.getHpRatio());
             }
 
+            if (engagedMonster != null) {
+                if (victory) {
+                    worldMap.clearTile(engagedMonster[0], engagedMonster[1]);
+                } else if (fled) {
+                    escaped.add(engagedMonster[0] + ":" + engagedMonster[1]);
+                }
+                engagedMonster = null;
+            }
+
             if (victory) {
                 String bossLootMsg = handleBossVictoryDrops();
                 soundManager.playVictory();
                 if ("minotaur".equals(activeEnemy.getArchetypeId())) {
                     labyrinthConquered = true;
-                    statusBanner = "LEGENDARY VICTORY! Minotaur defeated! The Tartarus Labyrinth is yours!" + bossLootMsg;
+                    statusBanner = "LEGENDARY VICTORY! Portal ke stage berikutnya terbuka!" + bossLootMsg;
                 } else {
-                    statusBanner = "Victory over " + activeEnemy.getName() + "!" + bossLootMsg + " Press [Enter] to continue.";
+                    statusBanner = "Victory over " + activeEnemy.getName() + "!" + bossLootMsg;
                 }
                 transitionTo(GameState.VICTORY);
             } else if (fled) {
@@ -729,15 +1088,34 @@ public final class GameEngine {
         if (activeEnemy == null || !activeEnemy.isBoss()) {
             return "";
         }
-        worldMap.clearCurrentBossTile();
-        return switch (activeEnemy.getArchetypeId()) {
+        Weapon reward = null;
+        Ability skill = null;
+        switch (worldMap.getTheme()) {
+            case 0 -> { reward = Weapon.dragonBlade(); skill = com.adaptiverpg.combat.AbilityCatalog.dragonSlash(); }
+            case 1 -> { reward = Weapon.frostSpear(); skill = com.adaptiverpg.combat.AbilityCatalog.iceStorm(); }
+            case 2 -> { reward = Weapon.godSword(); skill = com.adaptiverpg.combat.AbilityCatalog.meteor(); }
+            case 3 -> { reward = Weapon.venomFang(); skill = com.adaptiverpg.combat.AbilityCatalog.venomBurst(); }
+            case 4 -> { reward = Weapon.shadowScythe(); skill = com.adaptiverpg.combat.AbilityCatalog.shadowReaper(); }
+            case 5 -> { reward = Weapon.crystalLance(); skill = com.adaptiverpg.combat.AbilityCatalog.crystalRain(); }
+            case 6 -> { reward = Weapon.stormBlade(); skill = com.adaptiverpg.combat.AbilityCatalog.thunderStrike(); }
+            case 7 -> { reward = Weapon.voidEdge(); skill = com.adaptiverpg.combat.AbilityCatalog.voidNova(); }
+            default -> { }
+        }
+        String epic = "";
+        if (reward != null) {
+            player.getInventory().addItem(player.getEquippedWeapon(), 1);
+            player.equipWeapon(reward);
+            player.learnAbility(skill);
+            epic = " LEGENDARIS: " + reward.getName() + " + jurus " + skill.getName() + "!";
+        }
+        return epic + switch (activeEnemy.getArchetypeId()) {
             case "cerberus" -> {
                 player.getInventory().addItem(Weapon.steelBlade(), 1);
                 player.getInventory().addItem(Potion.greaterHealthPotion(), 1);
                 yield " Loot: Steel Blade & Greater HP Potion!";
             }
             case "medusa" -> {
-                player.getInventory().addItem(Armor.knightPlate(), 1);
+                upgradeArmor(Armor.knightPlate());
                 player.getInventory().addItem(Potion.elixirOfClarity(), 1);
                 yield " Loot: Knight Plate & Elixir of Clarity!";
             }
@@ -747,7 +1125,7 @@ public final class GameEngine {
                 yield " Loot: Runic Greatsword & Greater HP Potion!";
             }
             case "chimera" -> {
-                player.getInventory().addItem(Armor.obsidianMail(), 1);
+                upgradeArmor(Armor.obsidianMail());
                 player.getInventory().addItem(Potion.elixirOfClarity(), 1);
                 yield " Loot: Obsidian Mail & Elixir of Clarity!";
             }
@@ -758,11 +1136,18 @@ public final class GameEngine {
             }
             case "minotaur" -> {
                 player.getInventory().addItem(Weapon.mythrilFang(), 1);
-                player.getInventory().addItem(Armor.minotaurAegis(), 1);
+                upgradeArmor(Armor.minotaurAegis());
                 yield " Loot: Mythril Fang & Minotaur Aegis!";
             }
             default -> "";
         };
+    }
+
+    private boolean bagShowsGear;
+    private int bagPage;
+
+    private List<Inventory.Slot> bagItems() {
+        return bagShowsGear ? player.getInventory().getGearItems() : player.getInventory().getConsumables();
     }
 
     private void handleInventoryInput(InputAction action) {
@@ -771,14 +1156,29 @@ public final class GameEngine {
             transitionTo(GameState.EXPLORATION);
             return;
         }
+        if (action == InputAction.LEFT || action == InputAction.RIGHT) {
+            bagShowsGear = !bagShowsGear;
+            bagPage = 0;
+            dirty = true;
+            return;
+        }
+        if (action == InputAction.UP || action == InputAction.DOWN) {
+            int pages = Math.max(1, (bagItems().size() + 8) / 9);
+            bagPage = (bagPage + (action == InputAction.DOWN ? 1 : pages - 1)) % pages;
+            dirty = true;
+            return;
+        }
         int idx = optionIndex(action);
         if (idx < 0) {
             return;
         }
-        List<Inventory.Slot> potions = player.getInventory().getConsumables();
+        List<Inventory.Slot> potions = bagShowsGear ? List.of() : player.getInventory().getConsumables();
         if (idx < potions.size()) {
             Potion potion = (Potion) potions.get(idx).item();
             if (player.getInventory().removeItem(potion.getId(), 1)) {
+                if ("magic_power".equals(potion.getId())) {
+                    player.setPowerBuff(10);
+                }
                 int hp = player.heal(potion.getHpRestore());
                 int mp = player.restoreMp(potion.getMpRestore());
                 soundManager.playHeal();
@@ -787,7 +1187,7 @@ public final class GameEngine {
             }
             return;
         }
-        int gearIdx = idx - potions.size();
+        int gearIdx = bagShowsGear ? bagPage * 9 + idx : idx - potions.size();
         List<Inventory.Slot> gear = player.getInventory().getGearItems();
         if (gearIdx >= 0 && gearIdx < gear.size()) {
             Item item = gear.get(gearIdx).item();
@@ -845,15 +1245,68 @@ public final class GameEngine {
         }
     }
 
+    private record Button(int x, int y, int w, int h, InputAction action) {}
+    private final List<Button> buttons = new ArrayList<>();
+
+    /** Draws a clickable button; h = 3 gives a padded pill with half-block edges. */
+    private void button(ScreenBuffer buffer, int x, int y, int w, int h, String label, TextColor color, InputAction action) {
+        TextColor ink = ColorPalette.BG_DEFAULT;
+        if (renderMode == RenderMode.PLAIN_ASCII) {
+            buffer.drawText(x, y + h / 2, clip("< " + label + " >", w), color, ink);
+        } else {
+            int mid = y + h / 2;
+            if (h >= 3) {
+                buffer.fillRect(x, y, w, 1, '\u2584', color, ink);
+                buffer.fillRect(x, y + 2, w, 1, '\u2580', color, ink);
+            }
+            buffer.fillRect(x, mid, w, 1, ' ', ink, color);
+            String text = clip(label, w - 2);
+            buffer.drawText(x + Math.max(0, (w - text.length()) / 2), mid, text, ink, color);
+        }
+        buttons.add(new Button(x, y, w, h, action));
+    }
+
+    /** What a mouse click at this cell means. While a timing meter runs, any click is the strike. */
+    public InputAction actionAt(int col, int row) {
+        if (combatVisual.timingBarActive || combatVisual.enemySliderActive || combatVisual.parryWindowActive) {
+            return InputAction.TIMED_ACTION;
+        }
+        for (int i = buttons.size() - 1; i >= 0; i--) {
+            Button b = buttons.get(i);
+            if (col >= b.x() && col < b.x() + b.w() && row >= b.y() && row < b.y() + b.h()) {
+                return b.action();
+            }
+        }
+        return InputAction.NONE;
+    }
+
     public void renderToBuffer(ScreenBuffer buffer) {
+        buttons.clear();
         buffer.clear();
         switch (state) {
-            case MAIN_MENU -> renderMainMenu(buffer);
-            case EXPLORATION -> renderExploration(buffer);
+            case MAIN_MENU -> {
+                if (renderMode != RenderMode.PLAIN_ASCII && buffer.getWidth() >= 120 && buffer.getHeight() >= 40) {
+                    renderGameMenu(buffer);
+                    break;
+                }
+                renderMainMenu(buffer);
+                int x = Math.max(1, buffer.getWidth() / 2 - 30);
+                button(buffer, x, buffer.getHeight() - 5, 28, 3, "MAIN BARU [1]", ColorPalette.HIGHLIGHT, InputAction.OPTION_1);
+                button(buffer, x + 32, buffer.getHeight() - 5, 28, 3, "LANJUTKAN [2]", ColorPalette.SUCCESS, InputAction.OPTION_2);
+            }
+            case EXPLORATION -> {
+                renderExploration(buffer);
+                if (pendingMonster != null) {
+                    renderChoiceBox(buffer);
+                } else if (shopOpen) {
+                    buttons.clear();
+                    renderShop(buffer);
+                }
+            }
             case COMBAT -> renderCombat(buffer);
             case INVENTORY -> renderInventory(buffer);
-            case VICTORY -> renderSummaryScreen(buffer, labyrinthConquered ? "LABYRINTH CONQUERED!" : "VICTORY!", ColorPalette.SUCCESS);
-            case GAME_OVER -> renderSummaryScreen(buffer, "GAME OVER", ColorPalette.DANGER);
+            case VICTORY -> renderVictory(buffer);
+            case GAME_OVER -> renderGameOver(buffer);
         }
     }
 
@@ -863,6 +1316,10 @@ public final class GameEngine {
         buffer.drawStyledBox(0, 0, w, h, "ADAPTIVE TERMINAL RPG - MYTHIC LABYRINTH (JAVA 21)", ColorPalette.BORDER, renderMode);
 
         int grassTop = Math.max(14, h - 12);
+        boolean pixel = renderMode != RenderMode.PLAIN_ASCII && w >= 100 && h >= 32;
+        if (pixel) {
+            renderTitleScene(buffer, w, h);
+        } else {
         renderBattleLandscape(buffer, 1, 2, w - 2, grassTop, h - 3, 0);
 
         Sprite hero = spriteLoader.getOrLoadBuiltIn("hero");
@@ -879,6 +1336,7 @@ public final class GameEngine {
             int bossX = Math.max(heroX + 42, w - bossCols - 8);
             int bossY = Math.max(3, grassTop - bossH + 2);
             buffer.drawSprite(bossX, bossY, minotaur, renderMode);
+        }
         }
 
         int menuW = Math.min(58, Math.max(38, w - 12));
@@ -914,6 +1372,70 @@ public final class GameEngine {
         buffer.drawText(2, h - 2, statusBanner, ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
     }
 
+    private void renderGameMenu(ScreenBuffer buffer) {
+        int w = buffer.getWidth();
+        int h = buffer.getHeight();
+        renderTitleScene(buffer, w, h);
+        buffer.fillRect(0, 0, w, 2, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.fillRect(0, h - 2, w, 2, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        drawLogo(buffer, "MYTHIC", w, 2);
+        drawLogo(buffer, "LABYRINTH", w, 9);
+
+        int bw = 36;
+        int x = (w - bw) / 2;
+        button(buffer, x, 18, bw, 3, "MAIN BARU [1]", ColorPalette.HIGHLIGHT, InputAction.OPTION_1);
+        button(buffer, x, 22, bw, 3, saveManager.saveExists() ? "LANJUTKAN [2]" : "LANJUTKAN [2] (kosong)",
+            saveManager.saveExists() ? ColorPalette.SUCCESS : ColorPalette.STONE_DARK, InputAction.OPTION_2);
+        button(buffer, x, 26, bw, 3, "SUARA: " + (soundManager.isEnabled() ? "NYALA" : "MATI") + " [N]",
+            ColorPalette.BORDER, InputAction.TOGGLE_SOUND);
+        button(buffer, x, 30, bw, 3, "KESULITAN: " + difficultyController.getMode() + " [F]",
+            ColorPalette.FG_DEFAULT, InputAction.TOGGLE_DIFFICULTY_MODE);
+        button(buffer, x, 34, bw, 3, "KELUAR [Q]", ColorPalette.DANGER, InputAction.QUIT);
+        buffer.drawText(2, h - 1, clip(statusBanner, w - 30), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        buffer.drawText(w - 22, h - 1, "[M] Ganti tampilan", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+    }
+
+    /** Judul pixel 5x5, tiap titik selebar dua sel. */
+    private void drawLogo(ScreenBuffer buffer, String word, int w, int row) {
+        String letters = "MYTHICLABRN";
+        String[] glyphs = {
+            "#...###.###.#.##...##...#",
+            "#...#.#.#...#....#....#..",
+            "#####..#....#....#....#..",
+            "#...##...#######...##...#",
+            "#####..#....#....#..#####",
+            ".#####....#....#.....####",
+            "#....#....#....#....#####",
+            ".###.#...#######...##...#",
+            "####.#...#####.#...#####.",
+            "####.#...#####.#..#.#...#",
+            "#...###..##.#.##..###...#"
+        };
+        int width = word.length() * 12 - 2;
+        PixelCanvas c = new PixelCanvas(width, 6);
+        int startX = (w - width) / 2;
+        for (int i = 0; i < word.length(); i++) {
+            String g = glyphs[letters.indexOf(word.charAt(i))];
+            for (int p = 0; p < 25; p++) {
+                if (g.charAt(p) == '#') {
+                    c.rect(i * 12 + (p % 5) * 2, (p / 5) * 2, 2, 2, p < 10 ? 0xFFE060 : p < 20 ? 0xF0A020 : 0xC06010);
+                }
+            }
+        }
+        for (int y = 0; y < c.height(); y += 2) {
+            for (int x = 0; x < c.width(); x++) {
+                int top = c.get(x, y);
+                int bottom = c.get(x, y + 1);
+                if (top != 0 || bottom != 0) {
+                    buffer.setCell(startX + x, row + y / 2, '\u2580',
+                        PixelCanvas.color(top == 0 ? 0x100C1C : top), PixelCanvas.color(bottom == 0 ? 0x100C1C : bottom));
+                } else {
+                    buffer.setCell(startX + x, row + y / 2, ' ', PixelCanvas.color(0x100C1C), PixelCanvas.color(0x100C1C));
+                }
+            }
+        }
+    }
+
     private void renderExploration(ScreenBuffer buffer) {
         int w = buffer.getWidth();
         int h = buffer.getHeight();
@@ -943,6 +1465,11 @@ public final class GameEngine {
             buffer.drawPill(89, 2, pillText, ColorPalette.BG_DEFAULT, tierColor(prof.getTier()), renderMode);
             buffer.drawText(89 + pillText.length() + 4, 2, sfxIcon + " " + (soundManager.isEnabled() ? "ON " : "OFF"),
                 soundManager.isEnabled() ? ColorPalette.SUCCESS : ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        }
+
+        if (renderMode != RenderMode.PLAIN_ASCII && w >= 100 && h >= 32) {
+            renderDungeon(buffer, w, h);
+            return;
         }
 
         // Pixelated World Map
@@ -985,18 +1512,31 @@ public final class GameEngine {
             String lCamp = ascii ? "E" : "\uF06D";
             String lChest = ascii ? "T" : "\uF219";
             buffer.drawText(panelX + 2, 23, lHero + "  Hero (You)            " + lShrine + "  Healing Shrine", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
-            buffer.drawText(panelX + 2, 24, lGrass + "  Pixel Grass (Battles) " + lCamp + "  Enemy Camp", ColorPalette.GRASS_BRIGHT, ColorPalette.BG_DEFAULT);
+            buffer.drawText(panelX + 2, 24, lGrass + "  Semak               " + lCamp + "  Monster", ColorPalette.GRASS_BRIGHT, ColorPalette.BG_DEFAULT);
             buffer.drawText(panelX + 2, 25, lChest + "  Treasure Chest        >  Stage Portal", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
-            buffer.drawText(panelX + 2, 26, "B  Mythical Boss (Cerberus/Medusa/Hydra/Chimera/Cyclops)", ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
-            buffer.drawText(panelX + 2, 27, "X  FINAL BOSS: MINOTAUR (Stage 2 Heart)", ColorPalette.ARCANE, ColorPalette.BG_DEFAULT);
+            buffer.drawText(panelX + 2, 26, "B  Bos Stage (Medusa / Hydra)", ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
+            buffer.drawText(panelX + 2, 27, "X  BOS TERAKHIR: MINOTAUR (Stage 3)", ColorPalette.ARCANE, ColorPalette.BG_DEFAULT);
             buffer.drawText(panelX + 2, 29, "Tiers: Noob -> Amateur -> Skilled -> Pro -> Adv -> Extreme -> Demonic -> Apollyon", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
         } else {
             renderAnalyticsPanel(buffer, Math.min(48, Math.max(26, w - 30)), 4);
         }
 
-        buffer.drawText(3, h - 3, "[WASD/Arrows] Move  [I] Inventory & Gear  [V] Save  [M] Render  [F] Diff  [N] Sound  [Q] Quit",
+        buffer.drawText(3, h - 3, "[WASD/Arrows] Move  [P] Toko Pet  [I] Inventory & Gear  [V] Save  [M] Render  [F] Diff  [N] Sound  [Q] Quit",
             ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
         buffer.drawText(3, h - 2, statusBanner, ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+    }
+
+    private void renderChoiceBox(ScreenBuffer buffer) {
+        boolean wide = buffer.getWidth() >= 100;
+        int bw = wide ? buffer.getWidth() - 40 : buffer.getWidth() - 2;
+        int y = buffer.getHeight() - 6;
+        boolean boss = worldMap.getBossIdAt(pendingMonster[0], pendingMonster[1]).isPresent();
+        buffer.fillRect(1, y, bw, 5, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(1, y, bw, 5, boss ? "BOS STAGE MENGHADANG!" : "MONSTER DI DEPANMU!", ColorPalette.DANGER, renderMode);
+        int each = Math.min(28, (bw - 6) / 2);
+        int x = 1 + (bw - (each * 2 + 4)) / 2;
+        button(buffer, x, y + 1, each, 3, "LAWAN [1]", ColorPalette.DANGER, InputAction.OPTION_1);
+        button(buffer, x + each + 4, y + 1, each, 3, "KABUR [2]", ColorPalette.SUCCESS, InputAction.OPTION_2);
     }
 
     private void renderMapTile(
@@ -1012,10 +1552,12 @@ public final class GameEngine {
     ) {
         int hash = Math.abs((mx * 73856093) ^ (my * 19349663));
         boolean ascii = renderMode == RenderMode.PLAIN_ASCII;
-        boolean labyrinth = worldMap.getCurrentStage() == 1;
-        TextColor baseGrassBg = labyrinth ? ColorPalette.STONE_DARK : ColorPalette.GRASS_DARK;
-        TextColor bladeColor = labyrinth ? ColorPalette.DANGER : ColorPalette.GRASS_BRIGHT;
-        TextColor wallBg = labyrinth ? ColorPalette.SKY_NIGHT : ColorPalette.STONE_DARK;
+        int stage = worldMap.getCurrentStage();
+        boolean labyrinth = false;
+        DungeonArt.Theme look = DungeonArt.theme(stage);
+        TextColor baseGrassBg = PixelCanvas.color(look.floor());
+        TextColor bladeColor = PixelCanvas.color(look.accent());
+        TextColor wallBg = PixelCanvas.color(look.mortar());
 
         for (int dy = 0; dy < tileH; dy++) {
             for (int dx = 0; dx < tileW; dx++) {
@@ -1061,7 +1603,7 @@ public final class GameEngine {
                         } else {
                             boolean speck = ((hash + dx * 7 + dy) % 5 == 0);
                             char ch = speck ? '\u2591' : ' ';
-                            TextColor fg = speck ? (labyrinth ? ColorPalette.MUTED : ColorPalette.GRASS_BRIGHT) : baseGrassBg;
+                            TextColor fg = speck ? bladeColor : baseGrassBg;
                             buffer.setCell(px, py, ch, fg, baseGrassBg);
                         }
                     }
@@ -1142,13 +1684,16 @@ public final class GameEngine {
                 soundManager.isEnabled() ? "ON" : "OFF");
         buffer.drawStyledBox(0, 0, w, h, title, activeEnemy.isBoss() ? ColorPalette.DANGER : ColorPalette.BORDER, renderMode);
 
-        Sprite heroSprite = spriteLoader.getOrLoadBuiltIn("hero");
+        Sprite heroSprite = gearedHero();
         Sprite enemySprite = spriteLoader.getOrLoadBuiltIn(activeEnemy.getSpriteId());
 
         boolean compact = w < 106 || h < 32;
         int grassTop = compact ? 9 : 17;
         int grassBottom = compact ? 11 : 22;
-        renderBattleLandscape(buffer, 1, 2, w - 2, grassTop, grassBottom, worldMap.getCurrentStage());
+        boolean pixel = !compact && renderMode != RenderMode.PLAIN_ASCII;
+        if (!pixel) {
+            renderBattleLandscape(buffer, 1, 2, w - 2, grassTop, grassBottom, worldMap.getCurrentStage());
+        }
 
         int heroRows = renderMode == RenderMode.HALF_BLOCKS ? (heroSprite.getHeight() + 1) / 2 : heroSprite.getHeight();
         int heroCols = renderMode == RenderMode.COLORED_BLOCKS ? heroSprite.getWidth() * 2 : heroSprite.getWidth();
@@ -1162,6 +1707,9 @@ public final class GameEngine {
         int heroY = Math.max(2, grassBottom - heroRows + 1);
         int enemyY = Math.max(2, grassBottom - enemyRows + 1);
 
+        if (pixel) {
+            renderPixelArena(buffer, w, grassBottom, heroSprite, enemySprite);
+        } else {
         int shadowY = Math.min(grassBottom, grassBottom - 1);
         if (renderMode != RenderMode.PLAIN_ASCII) {
             buffer.fillRect(heroX + 2, shadowY, Math.max(8, heroCols - 4), 1, '\u2580', ColorPalette.STONE_DARK, ColorPalette.GRASS_DARK);
@@ -1196,13 +1744,14 @@ public final class GameEngine {
         if (combatVisual.enemyPopup != null) {
             buffer.drawText(enemyX + 4, Math.max(1, enemyY - 2), combatVisual.enemyPopup, combatVisual.enemyPopupColor, ColorPalette.BG_DEFAULT);
         }
+        }
 
         if (combatVisual.timingBarActive) {
-            renderTimingBarOverlay(buffer, w, grassBottom + 1);
+            renderTimingBarOverlay(buffer, w, pixel ? 6 : grassBottom + 1);
         } else if (combatVisual.enemySliderActive) {
-            renderEnemySliderOverlay(buffer, w, grassBottom + 1);
+            renderEnemySliderOverlay(buffer, w, pixel ? 6 : grassBottom + 1);
         } else if (combatVisual.parryWindowActive) {
-            renderParryOverlay(buffer, w, grassBottom + 1);
+            renderParryOverlay(buffer, w, pixel ? 6 : grassBottom + 1);
         }
 
         int statsY = compact ? 11 : grassBottom + 2;
@@ -1291,38 +1840,244 @@ public final class GameEngine {
         }
     }
 
-    private void renderCombatMenuOptions(ScreenBuffer buffer, int x, int y) {
-        if (combatSubMenu == CombatSubMenu.ROOT) {
-            buffer.drawText(x, y, "[1] Attack (Timed Strike!)    [4] Defend (-50% DMG)", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
-            buffer.drawText(x, y + 1, "[2] Abilities (Magic/Skill)   [5] Flee Battle", ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-            buffer.drawText(x, y + 2, "[3] Use Potion Item", ColorPalette.SUCCESS, ColorPalette.BG_DEFAULT);
-            buffer.drawText(x, y + 4, "Tip: Hit [SPACE] at the center of the meter for CRIT!", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
-            buffer.drawText(x, y + 5, "     Press [SPACE] during enemy lunge to PARRY (-40% DMG)!", ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
-        } else if (combatSubMenu == CombatSubMenu.ABILITIES) {
-            buffer.drawText(x, y, "Choose Ability ([Esc] Back):", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
-            List<Ability> abilities = player.getAbilities();
-            for (int i = 0; i < abilities.size(); i++) {
-                Ability a = abilities.get(i);
-                String cd = a.isReady() ? "Ready" : ("CD:" + a.getRemainingCooldown());
-                TextColor col = a.isReady() && player.getMp() >= a.getMpCost() ? ColorPalette.FG_DEFAULT : ColorPalette.STONE_DARK;
-                buffer.drawText(x, y + 1 + i,
-                    String.format("[%d] %-12s (%2d MP, %s)", i + 1, a.getName(), a.getMpCost(), cd),
-                    col, ColorPalette.BG_DEFAULT);
-            }
-        } else {
-            buffer.drawText(x, y, "Choose Item ([Esc] Back):", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
-            List<Inventory.Slot> potions = player.getInventory().getConsumables();
-            if (potions.isEmpty()) {
-                buffer.drawText(x, y + 1, "(No usable potions)", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+    private void renderTitleScene(ScreenBuffer buffer, int w, int h) {
+        long time = System.currentTimeMillis();
+        PixelCanvas c = new PixelCanvas(w - 2, h - 4);
+        DungeonArt.arena(c, DungeonArt.DESERT, time);
+        Sprite hero = spriteLoader.getOrLoadBuiltIn("hero");
+        Sprite minotaur = spriteLoader.getOrLoadBuiltIn("minotaur");
+        int floor = c.height() - 3;
+        int bob = (int) ((time / 500) % 2);
+        PixelArt.sprite(c, hero, 8, floor - hero.getHeight() * 2 + bob, 2, -1, 0);
+        PixelArt.sprite(c, minotaur, c.width() - minotaur.getWidth() * 2 - 8,
+            floor - minotaur.getHeight() * 2 + 1 - bob, 2, -1, 0);
+        c.flush(buffer, 1, 2);
+    }
+
+    private void renderDungeon(ScreenBuffer buffer, int w, int h) {
+        long time = System.currentTimeMillis();
+        int panelW = 36;
+        int panelX = w - panelW - 2;
+        DungeonView.draw(buffer, 2, 4, panelX - 3, h - 10, worldMap, time,
+            gearedHero(), spriteLoader.getOrLoadBuiltIn("goblin"));
+
+        int bh = h >= 42 ? 3 : 1;
+        int menuH = 4 * bh + 2;
+        buffer.drawStyledBox(panelX, 2, panelW, menuH, "MENU", ColorPalette.HIGHLIGHT, renderMode);
+        String[] labels = {"TAS [I]", "TOKO [P]", "SIMPAN [V]", "SUARA [N]", "TAMPILAN [M]",
+            "SULIT [F]", "MENU [Esc]", "KELUAR [Q]"};
+        InputAction[] actions = {InputAction.OPEN_INVENTORY, InputAction.OPEN_SHOP, InputAction.SAVE_GAME,
+            InputAction.TOGGLE_SOUND, InputAction.TOGGLE_RENDER_MODE, InputAction.TOGGLE_DIFFICULTY_MODE,
+            InputAction.CANCEL, InputAction.QUIT};
+        TextColor[] colors = {ColorPalette.HIGHLIGHT, ColorPalette.SUCCESS, ColorPalette.BORDER, ColorPalette.BORDER,
+            ColorPalette.FG_DEFAULT, ColorPalette.FG_DEFAULT, ColorPalette.FG_DEFAULT, ColorPalette.DANGER};
+        for (int i = 0; i < labels.length; i++) {
+            button(buffer, panelX + 2 + (i % 2) * 17, 3 + (i / 2) * bh, 15, bh, labels[i], colors[i], actions[i]);
+        }
+
+        int mapTop = 2 + menuH;
+        buffer.drawStyledBox(panelX, mapTop, panelW, worldMap.getHeight() + 2, "PETA", ColorPalette.BORDER, renderMode);
+        DungeonView.minimap(buffer, panelX + 4, mapTop + 1, worldMap, time);
+
+        int y = mapTop + worldMap.getHeight() + 2;
+        if (y + 12 <= h) {
+            buffer.drawStyledBox(panelX, y, panelW, 12, "HERO & PET", ColorPalette.BORDER, renderMode);
+            buffer.drawText(panelX + 2, y + 1, clip(player.getEquippedWeapon().getName() + " / "
+                + player.getEquippedArmor().getName(), panelW - 4), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            buffer.drawText(panelX + 2, y + 2, "ATK " + player.getEffectiveAttack() + "  DEF " + player.getEffectiveDefense(),
+                ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            Pet pet = player.getActivePet();
+            if (pet == null) {
+                PixelCanvas portrait = new PixelCanvas(34, 8);
+                portrait.clear(0x1C1630);
+                PixelArt.sprite(portrait, gearedHero(), 6, 1, 1, -1, 0.0);
+                portrait.flush(buffer, panelX + 1, y + 3);
             } else {
-                for (int i = 0; i < potions.size(); i++) {
-                    Inventory.Slot slot = potions.get(i);
-                    buffer.drawText(x, y + 1 + i,
-                        String.format("[%d] %s x%d", i + 1, slot.item().getName(), slot.quantity()),
-                        ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+                petImage(buffer, pet, panelX + 1, y + 3, 0);
+                String[] name = pet.getTitle().split(" ");
+                for (int i = 0; i < name.length; i++) {
+                    buffer.drawText(panelX + 24, y + 6 + i, name[i], ColorPalette.SUCCESS, ColorPalette.BG_DEFAULT);
                 }
             }
         }
+
+        if (pendingMonster == null) {
+            buffer.drawStyledBox(1, h - 6, panelX - 2, 5, "INFO", ColorPalette.BORDER, renderMode);
+            buffer.drawText(4, h - 4, clip(statusBanner, panelX - 8), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        }
+    }
+
+    private static String clip(String text, int max) {
+        return text.length() > max ? text.substring(0, Math.max(0, max)) : text;
+    }
+
+    private Sprite gearedHero() {
+        return HeroLook.build(spriteLoader.getOrLoadBuiltIn("hero"), player.getEquippedWeapon().getId(),
+            player.getEquippedArmor().getId());
+    }
+
+    private void renderPixelArena(ScreenBuffer buffer, int w, int bottomRow, Sprite hero, Sprite enemy) {
+        long time = System.currentTimeMillis();
+        CombatVisualState v = combatVisual;
+        PixelCanvas c = new PixelCanvas(w - 2, bottomRow);
+        DungeonArt.arena(c, DungeonArt.theme(worldMap.getTheme()), time);
+
+        // Scale2x gives the same size as doubling, with smoother edges, in every pixel mode.
+        int scale = 1;
+        // Hero dan antek 3/4 ukuran lama; hanya bos yang tetap besar.
+        hero = shrink(PixelArt.upscale(hero));
+        enemy = activeEnemy.isBoss()
+            ? PixelArt.upscale(BossArt.sprite(worldMap.getTheme()))
+            : shrink(PixelArt.upscale(enemy));
+        int floor = c.height() - 3;
+        int margin = Math.max(4, c.width() / 12);
+        int bob = (int) ((time / 450) % 2);
+
+        // The animation state counts in cells; stretch it into a readable lunge.
+        int heroX = margin + v.heroOffsetX * 4 + v.shake;
+        int enemyX = c.width() - margin - enemy.getWidth() * scale + v.enemyOffsetX * 4 + v.shake;
+        int heroY = floor - hero.getHeight() * scale + bob;
+        int enemyY = floor - enemy.getHeight() * scale + 1 - bob;
+
+        if (activeEnemy.isBoss()) {
+            c.glow(enemyX + enemy.getWidth() * scale / 2, floor - enemy.getHeight() * scale / 2, 24, 0xFF3020, 0.45);
+        }
+        Pet pet = player.getActivePet();
+        if (pet != null) {
+            int petX = Math.min(heroX + hero.getWidth() * scale + 2, enemyX - 21);
+            int petY = floor - 18 - 2 * bob;
+            c.glow(petX + 10, petY + 8, 14, pet == Pet.NAGA_ES ? 0x60D0FF : 0xFFB040, 0.35);
+            PixelArt.sprite(c, PetArt.sprite(pet.ordinal()), petX, petY, 1, -1, 0.0);
+        }
+        int armorLevel = HeroLook.armorLevel(player.getEquippedArmor().getId());
+        if (armorLevel > 1) {
+            c.glow(heroX + HeroLook.BODY_CENTER * 3 / 2, floor - 14, 20, armorLevel == 2 ? 0x90C0FF : 0xFFC830,
+                armorLevel == 2 ? 0.25 : 0.45);
+        }
+        shadow(c, heroX, floor, hero.getWidth() * scale);
+        shadow(c, enemyX, floor, enemy.getWidth() * scale);
+        PixelArt.sprite(c, hero, heroX, heroY, scale,
+            v.heroFlash == null ? -1 : PixelArt.flashRgb(v.heroFlash), v.heroDissolve);
+        PixelArt.sprite(c, enemy, enemyX, enemyY, scale,
+            v.enemyFlash == null ? -1 : PixelArt.flashRgb(v.enemyFlash), v.enemyDissolve);
+
+        int heroCx = heroX + HeroLook.BODY_CENTER * 3 / 2;
+        int enemyCx = enemyX + enemy.getWidth() * scale / 2;
+        int heroCy = heroY + hero.getHeight() * scale / 2;
+        int enemyCy = enemyY + enemy.getHeight() * scale / 2;
+
+        if (player.isDefending()) {
+            CombatFx.draw(c, CombatFx.Kind.SHIELD, 0.3, false, heroCx, heroCy, heroCx);
+        }
+        Element element = v.fxOnEnemy ? v.element : Element.ofTheme(worldMap.getTheme());
+        int hitX = v.fxOnEnemy ? enemyCx : heroCx;
+        int hitY = v.fxOnEnemy ? enemyCy : heroCy;
+        if (v.fx == CombatFx.Kind.SLASH && v.fxOnEnemy) {
+            String weaponId = player.getEquippedWeapon().getId();
+            WeaponFx.draw(c, HeroLook.styleOf(weaponId), element, v.fxProgress, v.fxCrit, hitX, hitY, heroCx);
+        } else {
+            CombatFx.draw(c, v.fx, v.fxProgress, v.fxCrit, hitX, hitY, v.fxOnEnemy ? heroCx : enemyCx, element);
+        }
+        boolean hit = v.fx == CombatFx.Kind.SLASH || v.fx == CombatFx.Kind.CLAW
+            || (v.fx == CombatFx.Kind.FIREBALL && v.fxProgress >= 0.45);
+        if (hit) {
+            CombatFx.elemental(c, element, v.fxProgress, hitX, hitY);
+        }
+
+        int rise = (int) Math.round(v.fxProgress * 5);
+        popupNumber(c, v.enemyPopup, enemyCx, 9 - rise, v.fxCrit ? 0xFFD84A : 0xFFFFFF);
+        popupNumber(c, v.heroPopup, heroCx, 9 - rise, 0xFF6060);
+        c.flush(buffer, 1, 1);
+
+        popupLabel(buffer, v.heroPopup, 1 + heroCx, v.heroPopupColor, w);
+        popupLabel(buffer, v.enemyPopup, 1 + enemyCx, v.enemyPopupColor, w);
+        if (v.heroPopup == null && player.isDefending()) {
+            popupLabel(buffer, "SHIELD GUARD", 1 + heroCx, ColorPalette.BORDER, w);
+        }
+        if (v.enemyPopup == null) {
+            String hint = activeEnemy.isDefending() ? "ENEMY GUARD" : enemyTacticHint(activeEnemy);
+            popupLabel(buffer, hint, 1 + enemyCx, activeEnemy.isDefending() ? ColorPalette.HIGHLIGHT : ColorPalette.DANGER, w);
+        }
+    }
+
+    private static Sprite shrink(Sprite s) {
+        return PixelArt.resize(s, s.getWidth() * 3 / 4, s.getHeight() * 3 / 4);
+    }
+
+    private static void shadow(PixelCanvas c, int x, int floor, int width) {
+        for (int dy = -1; dy <= 1; dy++) {
+            int inset = dy == 0 ? 0 : 3;
+            for (int px = x + inset; px < x + width - inset; px++) {
+                c.blend(px, floor + dy, 0x000000, 0.5);
+            }
+        }
+    }
+
+    /** Draws the last signed number found in a popup string as big pixel digits. */
+    private static void popupNumber(PixelCanvas c, String popup, int cx, int y, int rgb) {
+        if (popup == null) {
+            return;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[-+]\\d+").matcher(popup);
+        String last = null;
+        while (m.find()) {
+            last = m.group();
+        }
+        if (last != null) {
+            PixelArt.number(c, last, cx, Math.max(1, y), rgb, 2);
+        }
+    }
+
+    private static void popupLabel(ScreenBuffer buffer, String text, int cx, TextColor color, int w) {
+        if (text == null) {
+            return;
+        }
+        String label = " " + text + " ";
+        int x = Math.max(2, Math.min(w - label.length() - 2, cx - label.length() / 2));
+        buffer.drawText(x, 1, label, color, ColorPalette.BG_DEFAULT);
+    }
+
+    private static final InputAction[] NUMBERS = {InputAction.OPTION_1, InputAction.OPTION_2, InputAction.OPTION_3,
+        InputAction.OPTION_4, InputAction.OPTION_5, InputAction.OPTION_6, InputAction.OPTION_7,
+        InputAction.OPTION_8, InputAction.OPTION_9};
+
+    private void renderCombatMenuOptions(ScreenBuffer buffer, int x, int y) {
+        // Fit two columns inside the ACTIONS panel (left part of the screen).
+        int room = buffer.getHeight() - y;
+        int each = Math.max(18, Math.min(26, (buffer.getWidth() / 2 - 8) / 2));
+        if (combatSubMenu == CombatSubMenu.ROOT) {
+            int bh = 1;
+            int gap = room >= 7 ? 2 : 1;
+            button(buffer, x, y, each, bh, "SERANG [1]", ColorPalette.DANGER, InputAction.OPTION_1);
+            button(buffer, x + each + 2, y, each, bh, "JURUS [2]", ColorPalette.HIGHLIGHT, InputAction.OPTION_2);
+            button(buffer, x, y + gap, each, bh, "RAMUAN [3]", ColorPalette.SUCCESS, InputAction.OPTION_3);
+            button(buffer, x + each + 2, y + gap, each, bh, "BERTAHAN [4]", ColorPalette.BORDER, InputAction.OPTION_4);
+            button(buffer, x, y + 2 * gap, each, bh, "KABUR [5]", ColorPalette.FG_DEFAULT, InputAction.OPTION_5);
+            if (room >= 3 * gap + 1) {
+                buffer.drawText(x, y + 3 * gap, "Klik / SPASI saat meter di tengah", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            }
+            return;
+        }
+        List<String> labels = new ArrayList<>();
+        List<Boolean> ready = new ArrayList<>();
+        if (combatSubMenu == CombatSubMenu.ABILITIES) {
+            for (Ability a : player.getAbilities()) {
+                labels.add(a.getName() + " " + a.getMpCost() + "MP" + (a.isReady() ? "" : " CD" + a.getRemainingCooldown()));
+                ready.add(a.isReady() && player.getMp() >= a.getMpCost());
+            }
+        } else {
+            for (Inventory.Slot slot : player.getInventory().getConsumables()) {
+                labels.add(slot.item().getName() + " x" + slot.quantity());
+                ready.add(true);
+            }
+        }
+        for (int i = 0; i < labels.size() && i < NUMBERS.length; i++) {
+            button(buffer, x + (i % 2) * (each + 2), y + i / 2, each, 1, (i + 1) + ". " + labels.get(i),
+                !ready.get(i) ? ColorPalette.STONE_DARK : i % 4 == 0 || i % 4 == 3 ? ColorPalette.HIGHLIGHT : ColorPalette.BORDER,
+                NUMBERS[i]);
+        }
+        button(buffer, x, y + Math.min(6, (labels.size() + 1) / 2 + 1), each, 1, "KEMBALI [Esc]",
+            ColorPalette.DANGER, InputAction.CANCEL);
     }
 
     private void renderTimingBarOverlay(ScreenBuffer buffer, int w, int y) {
@@ -1568,7 +2323,7 @@ public final class GameEngine {
             case "hydra" -> "[Boss: Regenerating Nine-Headed Beast]";
             case "chimera" -> "[Boss: Tartarus Flame Predator]";
             case "cyclops" -> "[Boss: Forge Guard-Crusher]";
-            case "minotaur" -> "[FINAL BOSS: Lord of the Labyrinth]";
+            case "minotaur" -> "[BOS TERAKHIR: Penguasa Gunung Api]";
             default -> "[Tactical Foe]";
         };
     }
@@ -1576,6 +2331,10 @@ public final class GameEngine {
     private void renderInventory(ScreenBuffer buffer) {
         int w = buffer.getWidth();
         int h = buffer.getHeight();
+        if (renderMode != RenderMode.PLAIN_ASCII && w >= 120 && h >= 42) {
+            renderBag(buffer, w, h);
+            return;
+        }
         buffer.drawStyledBox(0, 0, w, h, "INVENTORY & EQUIPMENT", ColorPalette.BORDER, renderMode);
         buffer.drawText(4, 2, "Equipped Weapon: " + player.getEquippedWeapon().getName()
             + " (ATK " + player.getEffectiveAttack() + ", +" + Math.round(player.getEquippedWeapon().getCritBonus() * 100) + "% Crit)",
@@ -1584,25 +2343,115 @@ public final class GameEngine {
             + " (DEF " + player.getEffectiveDefense() + ", +" + player.getEquippedArmor().getMaxHpBonus() + " Max HP)",
             ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
 
-        buffer.drawText(4, 5, "Potions & Gear (press [1-9] to use potion or equip gear, [Esc/I] to return):",
-            ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-
+        button(buffer, 4, 4, 20, 1, "KEMBALI [Esc]", ColorPalette.DANGER, InputAction.CANCEL);
         List<Inventory.Slot> ordered = new ArrayList<>();
-        ordered.addAll(player.getInventory().getConsumables());
-        ordered.addAll(player.getInventory().getGearItems());
+        ordered.addAll(bagItems().stream().skip(bagPage * 9L).toList());
+        buffer.drawText(28, 4, "Kiri/Kanan: ramuan atau senjata", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
 
         for (int i = 0; i < ordered.size() && i < 9; i++) {
             Inventory.Slot s = ordered.get(i);
-            String tag = (s.item() instanceof Potion) ? "[USE]  " : "[EQUIP]";
-            TextColor col = (s.item() instanceof Potion) ? ColorPalette.SUCCESS : ColorPalette.BORDER;
-            buffer.drawText(4, 7 + i, String.format("[%d] %s %s x%d - %s",
-                i + 1, tag, s.item().getName(), s.quantity(), s.item().getDescription()),
-                col, ColorPalette.BG_DEFAULT);
+            boolean potion = s.item() instanceof Potion;
+            button(buffer, 4, 6 + i * 2, 36, 1, (i + 1) + ". " + (potion ? "PAKAI " : "PASANG ") + s.item().getName() + " x" + s.quantity(),
+                potion ? ColorPalette.SUCCESS : ColorPalette.BORDER, NUMBERS[i]);
+            buffer.drawText(42, 6 + i * 2, clip(s.item().getDescription(), w - 44), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
         }
         if (ordered.isEmpty()) {
             buffer.drawText(4, 7, "(Inventory is empty)", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
         }
         buffer.drawText(4, h - 2, statusBanner, ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+    }
+
+    private void renderBag(ScreenBuffer buffer, int w, int h) {
+        buffer.drawStyledBox(0, 0, 46, h, "HERO Lv." + player.getLevel(), ColorPalette.HIGHLIGHT, renderMode);
+        buffer.drawStyledBox(47, 0, w - 47, h, "TAS", ColorPalette.BORDER, renderMode);
+
+        Sprite hero = PixelArt.upscale(gearedHero());
+        PixelCanvas c = new PixelCanvas(44, 16);
+        c.clear(0x1C1630);
+        PixelArt.sprite(c, hero, (c.width() - hero.getWidth()) / 2,
+            Math.max(0, c.height() - hero.getHeight() - 1), 1, -1, 0.0);
+        c.flush(buffer, 1, 2);
+        String[] stats = {
+            "Senjata : " + player.getEquippedWeapon().getName(),
+            "Baju    : " + player.getEquippedArmor().getName(),
+            "HP " + player.getHp() + "/" + player.getEffectiveMaxHp() + "   MP " + player.getMp() + "/" + player.getMaxMp(),
+            "ATK " + player.getEffectiveAttack() + "   DEF " + player.getEffectiveDefense() + "   Gold " + player.getGold()
+        };
+        for (int i = 0; i < stats.length; i++) {
+            buffer.drawText(3, 19 + i, clip(stats[i], 41), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        }
+        Pet pet = player.getActivePet();
+        buffer.drawText(3, 24, "Pet     : " + (pet == null ? "belum ada" : pet.getTitle()),
+            ColorPalette.SUCCESS, ColorPalette.BG_DEFAULT);
+        if (pet != null) {
+            petImage(buffer, pet, 12, 26, 0);
+        }
+        button(buffer, 8, h - 4, 30, 3, "KEMBALI [Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+
+        button(buffer, 50, 2, 24, 3, "RAMUAN", bagShowsGear ? ColorPalette.STONE_DARK : ColorPalette.SUCCESS,
+            InputAction.LEFT);
+        button(buffer, 76, 2, 24, 3, "SENJATA", bagShowsGear ? ColorPalette.HIGHLIGHT : ColorPalette.STONE_DARK,
+            InputAction.RIGHT);
+        buffer.drawText(103, 3, "Panah kiri/kanan: ganti tab", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        List<Inventory.Slot> ordered = bagItems();
+        bagPage = Math.min(bagPage, Math.max(0, ordered.size() - 1) / 9);
+        int first = bagPage * 9;
+        for (int i = 0; i < 9 && first + i < ordered.size(); i++) {
+            Inventory.Slot s = ordered.get(first + i);
+            int y = 5 + i * 4;
+            boolean potion = s.item() instanceof Potion;
+            itemIcon(buffer, s.item(), 50, y);
+            button(buffer, 61, y, 34, 3, "[" + (i + 1) + "] " + (potion ? "" : "PASANG ") + s.item().getName()
+                + (potion ? " x" + s.quantity() : ""),
+                potion ? ColorPalette.SUCCESS : ColorPalette.BORDER, NUMBERS[i]);
+            buffer.drawText(98, y + 1, clip(s.item().getDescription(), w - 100),
+                ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        }
+        if (ordered.isEmpty()) {
+            buffer.drawText(50, 7, "Masih kosong. Buka peti harta di peta.", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        }
+        if (ordered.size() > 9) {
+            button(buffer, 103, h - 2, 26, 1, "HALAMAN BERIKUTNYA", ColorPalette.BORDER, InputAction.DOWN);
+            buffer.drawText(50, h - 1, " Halaman " + (bagPage + 1) + " (panah atas/bawah) ",
+                ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        }
+        buffer.drawText(50, h - 2, clip(statusBanner, w - 52), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+    }
+
+    /** Ikon pixel 8x6: botol ramuan (merah HP, biru MP), pedang, atau baju zirah. */
+    private void itemIcon(ScreenBuffer buffer, Object item, int col, int row) {
+        String[] art;
+        int liquid = 0xE04050;
+        if (item instanceof Potion potion) {
+            art = new String[] {"...ww...", "...ss...", "..wwww..", ".wllllw.", ".wllllw.", "..wwww.."};
+            if (potion.getName().contains("Mana")) {
+                liquid = 0x4080FF;
+            } else if (!potion.getName().contains("HP") && !potion.getName().contains("Health")) {
+                liquid = 0xC060E0;
+            }
+        } else if (item instanceof com.adaptiverpg.inventory.Weapon) {
+            art = new String[] {"......ww", ".....ww.", "y...ww..", ".y.ww...", "..y.....", ".s.y...."};
+        } else {
+            art = new String[] {"ww....ww", "wggggggw", ".gyyyyg.", "..gggg..", "..gggg..", "..ssss.."};
+        }
+        PixelCanvas c = new PixelCanvas(8, 3);
+        c.clear(0x1C1630);
+        for (int y = 0; y < art.length; y++) {
+            for (int x = 0; x < art[y].length(); x++) {
+                int rgb = switch (art[y].charAt(x)) {
+                    case 'w' -> 0xE8E8F0;
+                    case 's' -> 0x9A6A3A;
+                    case 'l' -> liquid;
+                    case 'y' -> 0xF0C040;
+                    case 'g' -> 0x8890A8;
+                    default -> -1;
+                };
+                if (rgb >= 0) {
+                    c.set(x, y, rgb);
+                }
+            }
+        }
+        c.flush(buffer, col, row);
     }
 
     private void renderSummaryScreen(ScreenBuffer buffer, String heading, TextColor color) {
@@ -1616,7 +2465,7 @@ public final class GameEngine {
             player.getLevel(), player.getGold(), telemetry.getCompletedEncounterCount(), telemetry.getVictoryCount()),
             ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
         renderAnalyticsPanel(buffer, 4, 9);
-        buffer.drawText(4, h - 2, "Press [Enter] or [1] to continue.", ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        button(buffer, 4, h - 5, 30, 3, "LANJUT [Enter]", ColorPalette.HIGHLIGHT, InputAction.CONFIRM);
     }
 
     private void renderAnalyticsPanel(ScreenBuffer buffer, int x, int y) {

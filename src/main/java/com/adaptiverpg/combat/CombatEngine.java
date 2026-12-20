@@ -214,6 +214,11 @@ public final class CombatEngine {
                 int healedHp = player.heal(potion.getHpRestore());
                 int restoredMp = player.restoreMp(potion.getMpRestore());
                 ineffective = (healedHp == 0 && restoredMp == 0);
+                if ("magic_power".equals(potion.getId())) {
+                    player.setPowerBuff(10);
+                    ineffective = false;
+                    logs.add("Kekuatan sihir aktif! ATK +10.");
+                }
                 logs.add(String.format(
                     "%s uses %s (+%d HP, +%d MP).",
                     player.getName(), potion.getName(), healedHp, restoredMp
@@ -241,6 +246,14 @@ public final class CombatEngine {
         }
 
         tendencyTracker.recordAction(action.getType());
+
+        com.adaptiverpg.entities.Pet pet = player.getActivePet();
+        if (pet != null && enemy.isAlive()) {
+            int bite = enemy.takeDamage(pet.getDamage() + player.getLevel() * 2);
+            player.heal(pet.getHeal());
+            player.restoreMp(pet.getMana());
+            logs.add(String.format("%s menyerang %s: %d damage.", pet.getTitle(), enemy.getName(), bite));
+        }
 
         if (!enemy.isAlive()) {
             player.grantRewards(enemy.getXpReward(), enemy.getGoldReward());

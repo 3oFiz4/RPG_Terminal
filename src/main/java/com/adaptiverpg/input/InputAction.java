@@ -20,6 +20,7 @@ public enum InputAction {
     OPTION_8,
     OPTION_9,
     OPEN_INVENTORY,
+    OPEN_SHOP,
     TOGGLE_RENDER_MODE,
     TOGGLE_DIFFICULTY_MODE,
     TOGGLE_SOUND,

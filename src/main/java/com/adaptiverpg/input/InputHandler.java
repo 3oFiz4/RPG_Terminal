@@ -18,14 +18,29 @@ public final class InputHandler {
         this.renderer = Objects.requireNonNull(renderer, "TerminalRenderer must not be null");
     }
 
+    private java.util.function.BiFunction<Integer, Integer, InputAction> clicks = (col, row) -> InputAction.NONE;
+
+    public void onClick(java.util.function.BiFunction<Integer, Integer, InputAction> resolver) {
+        this.clicks = Objects.requireNonNull(resolver);
+    }
+
+    private InputAction resolve(KeyStroke key) {
+        if (key instanceof com.googlecode.lanterna.input.MouseAction mouse) {
+            return mouse.getActionType() == com.googlecode.lanterna.input.MouseActionType.CLICK_DOWN
+                ? clicks.apply(mouse.getPosition().getColumn(), mouse.getPosition().getRow())
+                : InputAction.NONE;
+        }
+        return translate(key);
+    }
+
     public InputAction readNextAction() throws IOException {
         KeyStroke key = renderer.readInput();
-        return translate(key);
+        return resolve(key);
     }
 
     public InputAction pollNextAction() throws IOException {
         KeyStroke key = renderer.pollInput();
-        return translate(key);
+        return resolve(key);
     }
 
     public static InputAction translate(KeyStroke key) {
@@ -71,6 +86,7 @@ public final class InputHandler {
                 case '8' -> InputAction.OPTION_8;
                 case '9' -> InputAction.OPTION_9;
                 case ' ' -> InputAction.TIMED_ACTION;
+                case 'p' -> InputAction.OPEN_SHOP;
                 case 'i' -> InputAction.OPEN_INVENTORY;
                 case 'm' -> InputAction.TOGGLE_RENDER_MODE;
                 case 'f' -> InputAction.TOGGLE_DIFFICULTY_MODE;

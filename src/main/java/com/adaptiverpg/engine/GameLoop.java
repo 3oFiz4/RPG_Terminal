@@ -1,12 +1,14 @@
 package com.adaptiverpg.engine;
 
 import com.adaptiverpg.analytics.DifficultyProfile;
+import com.adaptiverpg.audio.MusicPlayer;
 import com.adaptiverpg.combat.CombatAction;
 import com.adaptiverpg.combat.CombatEngine;
 import com.adaptiverpg.combat.CombatResult;
 import com.adaptiverpg.input.InputAction;
 import com.adaptiverpg.input.InputHandler;
 import com.adaptiverpg.renderer.ColorPalette;
+import com.adaptiverpg.renderer.CombatFx;
 import com.adaptiverpg.renderer.RenderMode;
 import com.adaptiverpg.renderer.TerminalRenderer;
 import com.googlecode.lanterna.TextColor;
@@ -36,11 +38,14 @@ public final class GameLoop {
     private final TerminalRenderer renderer;
     private final InputHandler inputHandler;
     private final Random random = new Random();
+    private final MusicPlayer music;
 
     public GameLoop(GameEngine engine, TerminalRenderer renderer, InputHandler inputHandler) {
         this.engine = Objects.requireNonNull(engine);
         this.renderer = Objects.requireNonNull(renderer);
         this.inputHandler = Objects.requireNonNull(inputHandler);
+        inputHandler.onClick(engine::actionAt);
+        this.music = new MusicPlayer(() -> engine.getSoundManager().isEnabled());
     }
 
     public void run() throws IOException {
@@ -54,7 +59,17 @@ public final class GameLoop {
                     renderFrame();
                     engine.clearDirty();
                 }
-                InputAction action = inputHandler.readNextAction();
+                // Layar VICTORY tampil sebentar lalu langsung kembali ke map.
+                if (engine.getState() == GameState.VICTORY) {
+                    long end = System.currentTimeMillis() + 2000L;
+                    while (System.currentTimeMillis() < end) {
+                        renderFrame();
+                        sleepQuietly(50L);
+                    }
+                    engine.transitionTo(GameState.EXPLORATION);
+                    continue;
+                }
+                InputAction action = awaitAction();
                 if (action == InputAction.QUIT) {
                     engine.handleInput(action);
                     break;
@@ -67,10 +82,101 @@ public final class GameLoop {
                         continue;
                     }
                 }
-                engine.handleInput(action);
+                handleWithEffects(action);
             }
         } finally {
+            music.close();
             renderer.close();
+        }
+    }
+
+    private static final long IDLE_FRAME_MS = 130L;
+
+    /** Waits for a key while keeping torches, sprites and portals animated. */
+    private InputAction awaitAction() throws IOException {
+        long lastFrame = System.currentTimeMillis();
+        while (true) {
+            InputAction action = inputHandler.pollNextAction();
+            if (action != InputAction.NONE) {
+                return action;
+            }
+            if (renderer.handleResizeIfNeeded()) {
+                renderFrame();
+            }
+            GameState state = engine.getState();
+            boolean animated = engine.getRenderMode() != RenderMode.PLAIN_ASCII
+                && (state == GameState.MAIN_MENU || state == GameState.EXPLORATION || state == GameState.COMBAT
+                || state == GameState.GAME_OVER);
+            if (animated && System.currentTimeMillis() - lastFrame >= IDLE_FRAME_MS) {
+                renderFrame();
+                lastFrame = System.currentTimeMillis();
+            }
+            sleepQuietly(15L);
+        }
+    }
+
+    /** Adds heal / damage effects to turns that resolve without a timing mini-game. */
+    private void handleWithEffects(InputAction action) throws IOException {
+        boolean fighting = engine.getState() == GameState.COMBAT;
+        int hpBefore = engine.getPlayer().getHp();
+        engine.handleInput(action);
+        if (!fighting || engine.getState() != GameState.COMBAT
+            || engine.getRenderMode() == RenderMode.PLAIN_ASCII) {
+            return;
+        }
+        int delta = engine.getPlayer().getHp() - hpBefore;
+        if (delta == 0) {
+            return;
+        }
+        GameEngine.CombatVisualState visual = engine.getCombatVisual();
+        visual.setHeroPopup((delta > 0 ? "+" : "") + delta, delta > 0 ? ColorPalette.SUCCESS : ColorPalette.DANGER);
+        playFx(delta > 0 ? CombatFx.Kind.HEAL : CombatFx.Kind.CLAW, false, false);
+        visual.reset();
+        engine.markDirty();
+    }
+
+    private void playFx(CombatFx.Kind kind, boolean onEnemy, boolean crit) throws IOException {
+        GameEngine.CombatVisualState visual = engine.getCombatVisual();
+        int frames = 16;
+        boolean heavy = crit || kind == CombatFx.Kind.CLAW || kind == CombatFx.Kind.FIREBALL;
+        // A fireball has already flown; only its explosion is left to play.
+        int first = kind == CombatFx.Kind.FIREBALL ? 8 : 0;
+        for (int i = first; i <= frames; i++) {
+            double p = (double) i / frames;
+            visual.setFx(kind, p, onEnemy, crit);
+            double impact = kind == CombatFx.Kind.FIREBALL ? p - 0.45 : p;
+            boolean shaking = heavy && impact >= 0 && impact < 0.4;
+            visual.setShake(shaking ? (i % 2 == 0 ? 2 : -2) : 0);
+            if (impact > 0.22) {
+                visual.setEnemyFlash(null);
+                visual.setHeroFlash(null);
+            }
+            renderFrame();
+            sleepQuietly(38L);
+        }
+        visual.setFx(CombatFx.Kind.NONE, 1.0, onEnemy, false);
+        visual.setShake(0);
+    }
+
+    private void playFireballFlight() throws IOException {
+        GameEngine.CombatVisualState visual = engine.getCombatVisual();
+        for (int i = 0; i < 8; i++) {
+            visual.setFx(CombatFx.Kind.FIREBALL, i * 0.45 / 8, true, false);
+            renderFrame();
+            sleepQuietly(38L);
+        }
+    }
+
+    private void playDeath(boolean enemy) throws IOException {
+        GameEngine.CombatVisualState visual = engine.getCombatVisual();
+        for (int i = 1; i <= 10; i++) {
+            if (enemy) {
+                visual.setEnemyDissolve(i / 10.0);
+            } else {
+                visual.setHeroDissolve(i / 10.0);
+            }
+            renderFrame();
+            sleepQuietly(35L);
         }
     }
 
@@ -114,6 +220,13 @@ public final class GameLoop {
             animateEnemyAttack(finalResult, playerParried, enemyTiming.perfect());
         }
 
+        if (engine.getRenderMode() != RenderMode.PLAIN_ASCII) {
+            if (finalResult.getStatus() == CombatResult.Status.PLAYER_VICTORY) {
+                playDeath(true);
+            } else if (finalResult.getStatus() == CombatResult.Status.PLAYER_DEFEAT) {
+                playDeath(false);
+            }
+        }
         engine.getCombatVisual().reset();
         engine.finalizeInteractiveTurn(action, finalResult, reactionMs);
     }
@@ -320,10 +433,14 @@ public final class GameLoop {
         boolean enemyParried
     ) throws IOException {
         GameEngine.CombatVisualState visual = engine.getCombatVisual();
-        boolean isFireball = "fireball".equals(action.getAbilityId());
+        boolean isFireball = action.getAbilityId() != null
+            && !java.util.Set.of("power_strike", "quick_strike", "shield").contains(action.getAbilityId());
+        com.adaptiverpg.renderer.Element element = com.adaptiverpg.renderer.Element.of(
+            action.getAbilityId(), engine.getPlayer().getEquippedWeapon().getId());
+        visual.setElement(element);
         boolean ascii = engine.getRenderMode() == RenderMode.PLAIN_ASCII;
         String fxText = isFireball
-            ? (ascii ? "((***FIRE***))" : "(( \uF06D\uF06D FIREBALL \uF06D\uF06D ))")
+            ? (ascii ? "((***" + element.label + "***))" : "(( " + element.label + " ))")
             : (ascii ? ">>> SLASH! >>>" : "\uF0E7 >>> SLASH! >>> \uF0E7");
         TextColor fxColor = isFireball ? ColorPalette.DANGER : timing.color();
 
@@ -331,6 +448,36 @@ public final class GameLoop {
             engine.getSoundManager().playFireball();
         } else {
             engine.getSoundManager().playSlash(outcome.criticalHit());
+        }
+
+        if (!ascii) {
+            // Dash in for melee, then strike.
+            for (int step = 1; step <= 5 && !isFireball; step++) {
+                visual.setHeroOffsetX(step * 3);
+                renderFrame();
+                sleepQuietly(28L);
+            }
+            String label = enemyParried ? "PARRIED!" : timing.label() + (outcome.criticalHit() ? " CRIT!" : "");
+            String popup = label + " -" + outcome.damageDealt();
+            TextColor popupColor = enemyParried ? ColorPalette.BORDER : timing.color();
+            if (!isFireball) {
+                visual.setEnemyPopup(popup, popupColor);
+            }
+            if (!isFireball) {
+                visual.setEnemyFlash(ColorPalette.FG_DEFAULT);
+            }
+            CombatFx.Kind kind = isFireball ? CombatFx.Kind.FIREBALL
+                : enemyParried ? CombatFx.Kind.PARRY : CombatFx.Kind.SLASH;
+            if (isFireball) {
+                playFireballFlight();
+                visual.setEnemyPopup(popup, popupColor);
+            }
+            playFx(kind, true, outcome.criticalHit() && !enemyParried);
+            visual.setHeroOffsetX(0);
+            renderFrame();
+            sleepQuietly(320L);
+            visual.setEnemyPopup(null, null);
+            return;
         }
 
         for (int step = 0; step <= 5; step++) {
@@ -371,6 +518,23 @@ public final class GameLoop {
             engine.getSoundManager().playEnemyHit();
         }
 
+        if (engine.getRenderMode() != RenderMode.PLAIN_ASCII) {
+            for (int step = 1; step <= 5; step++) {
+                visual.setEnemyOffsetX(-step * 3);
+                renderFrame();
+                sleepQuietly(28L);
+            }
+            String popup = (parried ? "PARRIED!" : enemyPerfect ? "ENEMY PERFECT!"
+                : result.isDefenseSucceeded() ? "BLOCKED" : "HIT!") + " -" + result.getDamageReceivedByPlayer();
+            visual.setHeroPopup(popup, parried ? ColorPalette.BORDER : ColorPalette.DANGER);
+            visual.setHeroFlash(parried ? ColorPalette.BORDER : ColorPalette.DANGER);
+            playFx(parried ? CombatFx.Kind.PARRY : CombatFx.Kind.CLAW, false, false);
+            visual.setEnemyOffsetX(0);
+            renderFrame();
+            sleepQuietly(140L);
+            return;
+        }
+
         for (int step = 0; step <= 4; step++) {
             visual.setEnemyOffsetX(step <= 2 ? -step * 2 : -(4 - step) * 2);
             if (step >= 2) {
@@ -400,7 +564,26 @@ public final class GameLoop {
         }
     }
 
+    private MusicPlayer.Track currentTrack() {
+        return switch (engine.getState()) {
+            case MAIN_MENU -> MusicPlayer.Track.MENU;
+            case EXPLORATION, INVENTORY -> switch (engine.getWorldMap().getTheme() % 3) {
+                case 1 -> MusicPlayer.Track.ICE;
+                case 2 -> MusicPlayer.Track.VOLCANO;
+                default -> MusicPlayer.Track.DESERT;
+            };
+            case COMBAT -> !engine.getActiveEnemy().isBoss() ? MusicPlayer.Track.BATTLE
+                : switch (engine.getWorldMap().getTheme() % 3) {
+                    case 1 -> MusicPlayer.Track.BOSS_ICE;
+                    case 2 -> MusicPlayer.Track.BOSS_VOLCANO;
+                    default -> MusicPlayer.Track.BOSS_DESERT;
+                };
+            case VICTORY, GAME_OVER -> null; // let the jingle play alone
+        };
+    }
+
     private void renderFrame() throws IOException {
+        music.play(currentTrack());
         engine.renderToBuffer(renderer.getBuffer());
         renderer.render();
     }

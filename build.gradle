@@ -56,3 +56,9 @@ jar {
         )
     }
 }
+
+tasks.register('arcade', JavaExec) {
+    group = 'application'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.adaptiverpg.arcade.ArcadeGame'
+}

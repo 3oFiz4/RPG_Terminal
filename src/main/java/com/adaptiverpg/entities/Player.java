@@ -22,6 +22,9 @@ public final class Player extends Entity {
     private final List<Ability> abilities = new ArrayList<>();
     private Weapon equippedWeapon;
     private Armor equippedArmor;
+    private int powerBuff = 0;
+    private final java.util.EnumSet<Pet> pets = java.util.EnumSet.noneOf(Pet.class);
+    private Pet activePet;
     private int level = 1;
     private int experience = 0;
     private int gold = 25;
@@ -40,6 +43,43 @@ public final class Player extends Entity {
 
     public List<Ability> getAbilities() {
         return Collections.unmodifiableList(abilities);
+    }
+
+    public java.util.Set<Pet> getPets() { return pets; }
+    public Pet getActivePet() { return activePet; }
+
+    /** Returns false when the pet was already owned. */
+    public boolean addPet(Pet pet) { return pets.add(pet); }
+
+    public void setActivePet(Pet pet) {
+        if (pet == null || pets.contains(pet)) {
+            activePet = pet;
+        }
+    }
+
+    public void learnAbility(Ability ability) {
+        if (findAbility(ability.getId()).isEmpty()) {
+            // Keys 1-9 only: forget the oldest boss skill when the list is full.
+            if (abilities.size() >= 9) {
+                abilities.remove(AbilityCatalog.starterAbilities().size());
+            }
+            abilities.add(ability);
+        }
+    }
+
+    public void resetCompanionsAndSkills() {
+        pets.clear();
+        activePet = null;
+        abilities.clear();
+        abilities.addAll(AbilityCatalog.starterAbilities());
+    }
+
+    public boolean spendGold(int amount) {
+        if (gold < amount) {
+            return false;
+        }
+        gold -= amount;
+        return true;
     }
 
     public Optional<Ability> findAbility(String id) {
@@ -67,8 +107,12 @@ public final class Player extends Entity {
 
     @Override
     public int getEffectiveAttack() {
-        return getBaseAttack() + (level - 1) * 2 + (equippedWeapon != null ? equippedWeapon.getAttackBonus() : 0);
+        return getBaseAttack() + (level - 1) * 2 + (equippedWeapon != null ? equippedWeapon.getAttackBonus() : 0) + powerBuff;
     }
+
+    /** Temporary attack bonus from Magic Power; does not stack. */
+    public void setPowerBuff(int amount) { this.powerBuff = Math.max(0, amount); }
+    public int getPowerBuff() { return powerBuff; }
 
     @Override
     public int getEffectiveDefense() {

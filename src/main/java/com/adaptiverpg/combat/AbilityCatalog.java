@@ -65,6 +65,32 @@ public final class AbilityCatalog {
         );
     }
 
+    private static Ability bossSkill(String id, String name, int mp, double power, int bonus, int cooldown) {
+        return new Ability(id, name, "Jurus warisan bos.", mp, power, bonus,
+            Ability.EffectType.MAGICAL_DAMAGE, Ability.TargetType.ENEMY, cooldown);
+    }
+
+    public static Ability dragonSlash() { return bossSkill("dragon_slash", "Tebasan Api", 18, 2.3, 12, 2); }
+
+    public static Ability iceStorm() { return bossSkill("ice_storm", "Badai Es", 22, 2.7, 16, 3); }
+
+    public static Ability meteor() { return bossSkill("meteor", "Meteor Dewa", 30, 3.4, 30, 4); }
+
+    public static Ability venomBurst() { return bossSkill("venom_burst", "Ledakan Racun", 24, 3.6, 34, 3); }
+
+    public static Ability shadowReaper() { return bossSkill("shadow_reaper", "Sabit Maut", 26, 3.8, 38, 3); }
+
+    public static Ability crystalRain() { return bossSkill("crystal_rain", "Hujan Kristal", 28, 4.0, 42, 3); }
+
+    public static Ability thunderStrike() { return bossSkill("thunder_strike", "Petir Langit", 30, 4.3, 48, 3); }
+
+    public static Ability voidNova() { return bossSkill("void_nova", "Nova Hampa", 34, 4.8, 56, 3); }
+
+    public static java.util.Optional<Ability> bossSkillById(String id) {
+        return java.util.stream.Stream.of(dragonSlash(), iceStorm(), meteor(), venomBurst(), shadowReaper(), crystalRain(), thunderStrike(), voidNova())
+            .filter(a -> a.getId().equals(id)).findFirst();
+    }
+
     public static List<Ability> starterAbilities() {
         return List.of(powerStrike(), fireball(), shield(), quickStrike());
     }

@@ -53,6 +53,7 @@ public final class TerminalRenderer implements AutoCloseable {
 
     private static Terminal createDefaultTerminal() throws IOException {
         DefaultTerminalFactory factory = new DefaultTerminalFactory()
+            .setMouseCaptureMode(com.googlecode.lanterna.terminal.MouseCaptureMode.CLICK_RELEASE)
             .setInitialTerminalSize(new TerminalSize(DEFAULT_COLS, DEFAULT_ROWS))
             .setTerminalEmulatorTitle("Adaptive Terminal RPG — Mythic Labyrinth");
         if (!GraphicsEnvironment.isHeadless()) {

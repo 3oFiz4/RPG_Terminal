@@ -1,7 +1,9 @@
 package com.adaptiverpg.engine;
 
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * Multi-stage exploration world with Verdant Pixel Meadow (Stage 0) and
@@ -31,35 +33,57 @@ public final class WorldMap {
         public boolean isWalkable() { return this != WALL; }
     }
 
-    private static final String[] STAGE_0_MEADOW = {
+    private static final String[] STAGE_0_DESERT = {
         "############################",
-        "#..,,,,,,..B..E......,,,,T.#",
-        "#..,,,,,,............,,,,,,#",
-        "#.......#####....###.......#",
-        "#..+....#...#....#.#..E....#",
-        "#.......#...#........,,,,,.>",
-        "#..,,,,,.....,,,,,...,,,,,.#",
-        "#..,,,,,..E..,,,,,....E....#",
-        "#.T......###.......#####.B.#",
-        "#..,,,,..#.#..,,,......T...#",
+        "#....,,......E.......,,..T.#",
+        "#..,,.........##...........#",
+        "#.......##....##....##.....#",
+        "#..+....##.........###..B..#",
+        "#...........E..............>",
+        "#....##........,,..........#",
+        "#..,,##...E....,,...##..E..#",
+        "#.T.........##......##.....#",
+        "#....,,.....##....T........#",
         "############################"
     };
 
-    private static final String[] STAGE_1_LABYRINTH = {
+    private static final String[] STAGE_1_ICE = {
         "############################",
-        "#..,,,,..B...###...B..,,,,.#",
-        "#..,,,,......#.#......,,,,.#",
-        "#..###..###..#.#..###..###.#",
-        "#..+...............,..E....#",
-        "<.....,,,,,..E..,,,......X.#",
-        "#..###..###.......###..###.#",
-        "#..,,,,......###......,,,,.#",
-        "#.T,,,,...B..#.#..T...,,,,.#",
-        "#..,,,,...........E........#",
+        "#..,,....#.......T...#.....#",
+        "#........#....E......#..,,.#",
+        "#..###.......###...........#",
+        "#..+.....E...###.....###...#",
+        "<...............,,......B..>",
+        "#..###....##..........###..#",
+        "#.......####.....E.........#",
+        "#.T.......##....##......T..#",
+        "#..,,..E........##...,,....#",
         "############################"
     };
 
-    private final Tile[][][] stages;
+    private static final String[] STAGE_2_VOLCANO = {
+        "############################",
+        "#..T....##......E....##....#",
+        "#.......##...........##.T..#",
+        "#..###.......####..........#",
+        "#..+....E....####....###...#",
+        "<...................E....X.>",
+        "#..###......E.........###..#",
+        "#.......###.....##.........#",
+        "#.T.....###..E..##.....+...#",
+        "#..,,...........,,.........#",
+        "############################"
+    };
+
+    private static final String[][] LAYOUTS = {STAGE_0_DESERT, STAGE_1_ICE, STAGE_2_VOLCANO};
+    private static final String[] NAMES = {"GURUN PASIR", "NEGERI ES", "GUNUNG API", "HUTAN RACUN",
+        "KUBURAN TERKUTUK", "GUA KRISTAL", "ISTANA PETIR", "DIMENSI HAMPA"};
+    private static final String[] BOSS_IDS = {"medusa", "hydra", "minotaur", "chimera",
+        "cerberus", "cyclops", "chimera", "minotaur"};
+    public static final int THEME_COUNT = 8;
+
+    private final java.util.Map<Integer, Tile[][]> stages = new java.util.HashMap<>();
+    private final Set<String> cleared = new HashSet<>();
     private final int width;
     private final int height;
     private int currentStage;
@@ -67,23 +91,91 @@ public final class WorldMap {
     private int playerY;
 
     public WorldMap() {
-        this.height = STAGE_0_MEADOW.length;
-        this.width = STAGE_0_MEADOW[0].length();
-        this.stages = new Tile[2][height][width];
-        loadLayout(0, STAGE_0_MEADOW);
-        loadLayout(1, STAGE_1_LABYRINTH);
+        this.height = STAGE_0_DESERT.length;
+        this.width = STAGE_0_DESERT[0].length();
         this.currentStage = 0;
         this.playerX = 2;
         this.playerY = 4;
     }
 
-    private void loadLayout(int stageIndex, String[] layout) {
+    private Tile[][] stage(int index) {
+        return stages.computeIfAbsent(index, i -> parse(i < LAYOUTS.length ? LAYOUTS[i] : generate(i)));
+    }
+
+    private Tile[][] parse(String[] layout) {
+        Tile[][] tiles = new Tile[height][width];
         for (int y = 0; y < height; y++) {
-            String row = layout[y];
             for (int x = 0; x < width; x++) {
-                this.stages[stageIndex][y][x] = parseTile(row.charAt(x));
+                tiles[y][x] = parseTile(layout[y].charAt(x));
             }
         }
+        return tiles;
+    }
+
+    /** Same stage number always gives the same map, so saves stay valid. */
+    private String[] generate(int index) {
+        Random random = new Random(9176L * index + 31);
+        while (true) {
+            char[][] m = new char[height][width];
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    m[y][x] = x == 0 || y == 0 || x == width - 1 || y == height - 1 ? '#' : '.';
+                }
+            }
+            for (int i = 0; i < 12; i++) {
+                int x = 4 + random.nextInt(width - 8);
+                int y = 2 + random.nextInt(height - 5);
+                int w = 1 + random.nextInt(3);
+                for (int dx = 0; dx < w; dx++) {
+                    m[y][x + dx] = '#';
+                    if (w == 1) m[y + 1][x] = '#';
+                }
+            }
+            m[5][0] = '<';
+            m[5][width - 1] = '>';
+            m[5][width - 4] = 'B';
+            place(m, random, '+', 1);
+            place(m, random, 'T', 3);
+            place(m, random, ',', 14);
+            place(m, random, 'E', Math.min(10, 4 + index / 2));
+            if (connected(m)) {
+                String[] rows = new String[height];
+                for (int y = 0; y < height; y++) rows[y] = new String(m[y]);
+                return rows;
+            }
+        }
+    }
+
+    private void place(char[][] m, Random random, char symbol, int count) {
+        for (int placed = 0; placed < count; ) {
+            int x = 4 + random.nextInt(width - 5);
+            int y = 1 + random.nextInt(height - 2);
+            if (m[y][x] == '.') {
+                m[y][x] = symbol;
+                placed++;
+            }
+        }
+    }
+
+    private boolean connected(char[][] m) {
+        boolean[][] seen = new boolean[height][width];
+        java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+        queue.add(new int[]{1, 5});
+        while (!queue.isEmpty()) {
+            int[] p = queue.poll();
+            if (p[0] < 0 || p[0] >= width || seen[p[1]][p[0]] || m[p[1]][p[0]] == '#') continue;
+            seen[p[1]][p[0]] = true;
+            queue.add(new int[]{p[0] + 1, p[1]});
+            queue.add(new int[]{p[0] - 1, p[1]});
+            queue.add(new int[]{p[0], p[1] + 1});
+            queue.add(new int[]{p[0], p[1] - 1});
+        }
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                if (m[y][x] != '#' && !seen[y][x]) return false;
+            }
+        }
+        return true;
     }
 
     private static Tile parseTile(char ch) {
@@ -103,9 +195,8 @@ public final class WorldMap {
     public int getWidth() { return width; }
     public int getHeight() { return height; }
     public int getCurrentStage() { return currentStage; }
-    public String getStageName() {
-        return currentStage == 0 ? "STAGE 1: VERDANT PIXEL MEADOW" : "STAGE 2: TARTARUS LABYRINTH";
-    }
+    public int getTheme() { return currentStage % THEME_COUNT; }
+    public String getStageName() { return "STAGE " + (currentStage + 1) + ": " + NAMES[getTheme()]; }
     public int getPlayerX() { return playerX; }
     public int getPlayerY() { return playerY; }
 
@@ -113,13 +204,13 @@ public final class WorldMap {
         if (x < 0 || x >= width || y < 0 || y >= height) {
             return Tile.WALL;
         }
-        return stages[currentStage][y][x];
+        return stage(currentStage)[y][x];
     }
 
     public boolean movePlayer(int dx, int dy) {
         int nx = playerX + dx;
         int ny = playerY + dy;
-        if (!getTile(nx, ny).isWalkable()) {
+        if (!getTile(nx, ny).isWalkable() || isMonster(nx, ny)) {
             return false;
         }
         this.playerX = nx;
@@ -135,7 +226,7 @@ public final class WorldMap {
     }
 
     public void setStage(int stageIndex, int x, int y) {
-        this.currentStage = Math.max(0, Math.min(1, stageIndex));
+        this.currentStage = Math.max(0, stageIndex);
         if (getTile(x, y).isWalkable()) {
             this.playerX = x;
             this.playerY = y;
@@ -149,39 +240,61 @@ public final class WorldMap {
         if (getTile(playerX, playerY) != Tile.PORTAL) {
             return false;
         }
-        if (currentStage == 0) {
-            currentStage = 1;
+        if (playerX > width / 2) {
+            currentStage = currentStage + 1;
             playerX = 1;
-            playerY = 5;
         } else {
-            currentStage = 0;
-            playerX = 26;
-            playerY = 5;
+            currentStage = Math.max(0, currentStage - 1);
+            playerX = width - 2;
         }
+        playerY = 5;
         return true;
     }
 
     public Optional<String> getBossIdAtCurrentTile() {
-        Tile t = getTile(playerX, playerY);
-        if (t != Tile.BOSS && t != Tile.FINAL_BOSS) {
-            return Optional.empty();
-        }
-        if (currentStage == 0) {
-            if (playerY <= 3) return Optional.of("cerberus");
-            return Optional.of("medusa");
-        }
-        if (t == Tile.FINAL_BOSS) {
-            return Optional.of("minotaur");
-        }
-        if (playerX <= 12 && playerY <= 3) return Optional.of("hydra");
-        if (playerX >= 16 && playerY <= 3) return Optional.of("chimera");
-        return Optional.of("cyclops");
+        return getBossIdAt(playerX, playerY);
     }
 
-    public void clearCurrentBossTile() {
-        Tile t = getTile(playerX, playerY);
-        if (t == Tile.BOSS || t == Tile.FINAL_BOSS) {
-            stages[currentStage][playerY][playerX] = Tile.FLOOR;
+    public Optional<String> getBossIdAt(int x, int y) {
+        Tile t = getTile(x, y);
+        return t == Tile.BOSS || t == Tile.FINAL_BOSS ? Optional.of(BOSS_IDS[getTheme()]) : Optional.empty();
+    }
+
+    public boolean isMonster(int x, int y) {
+        Tile t = getTile(x, y);
+        return t == Tile.ENEMY_CAMP || t == Tile.BOSS || t == Tile.FINAL_BOSS;
+    }
+
+    public boolean isBossAlive() {
+        for (Tile[] row : stage(currentStage)) {
+            for (Tile t : row) {
+                if (t == Tile.BOSS || t == Tile.FINAL_BOSS) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Removes a defeated monster or opened chest and remembers it for saving. */
+    public void clearTile(int x, int y) {
+        stage(currentStage)[y][x] = Tile.FLOOR;
+        cleared.add(currentStage + ":" + x + ":" + y);
+    }
+
+    public String exportCleared() {
+        return String.join(";", cleared);
+    }
+
+    public void restoreCleared(String data) {
+        cleared.clear();
+        stages.clear();
+        for (String entry : data.split(";")) {
+            String[] p = entry.split(":");
+            if (p.length == 3) {
+                stage(Integer.parseInt(p[0]))[Integer.parseInt(p[2])][Integer.parseInt(p[1])] = Tile.FLOOR;
+                cleared.add(entry);
+            }
         }
     }
 
@@ -202,7 +315,7 @@ public final class WorldMap {
 
     public boolean collectTreasureIfPresent() {
         if (getTile(playerX, playerY) == Tile.TREASURE) {
-            stages[currentStage][playerY][playerX] = Tile.FLOOR;
+            clearTile(playerX, playerY);
             return true;
         }
         return false;

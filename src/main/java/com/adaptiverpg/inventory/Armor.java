@@ -23,19 +23,19 @@ public final class Armor extends Item {
     public int getMaxHpBonus() { return maxHpBonus; }
 
     public static Armor ironArmor() {
-        return new Armor("iron_armor", "Iron Armor", "Sturdy plate (+5 DEF, +15 Max HP).", 5, 15);
+        return new Armor("iron_armor", "Armor Lv.1", "Sturdy plate (+5 DEF, +15 Max HP).", 5, 15);
     }
 
     public static Armor knightPlate() {
-        return new Armor("knight_plate", "Knight Plate", "Heavy forged armor (+9 DEF, +25 Max HP).", 9, 25);
+        return new Armor("knight_plate", "Armor Lv.2", "Heavy forged armor (+9 DEF, +25 Max HP).", 9, 25);
     }
 
     public static Armor obsidianMail() {
-        return new Armor("obsidian_mail", "Obsidian Mail", "Tartarus dark armor (+14 DEF, +45 Max HP).", 14, 45);
+        return new Armor("obsidian_mail", "Armor Lv.3", "Tartarus dark armor (+14 DEF, +45 Max HP).", 14, 45);
     }
 
     public static Armor minotaurAegis() {
-        return new Armor("minotaur_aegis", "Minotaur Aegis", "Labyrinth warplate (+20 DEF, +70 Max HP).", 20, 70);
+        return new Armor("minotaur_aegis", "Armor Lv.3+", "Labyrinth warplate (+20 DEF, +70 Max HP).", 20, 70);
     }
 
     public static Optional<Armor> byId(String id) {

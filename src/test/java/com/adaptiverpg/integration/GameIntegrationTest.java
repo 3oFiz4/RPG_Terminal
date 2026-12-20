@@ -173,6 +173,7 @@ class GameIntegrationTest {
         assertTrue(map.tryUsePortal());
         assertEquals(1, map.getCurrentStage());
 
+        map.setStage(2, 25, 4);
         map.setPlayerPosition(25, 5);
         assertEquals("minotaur", map.getBossIdAtCurrentTile().orElseThrow());
 
