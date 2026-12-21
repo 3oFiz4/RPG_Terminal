@@ -15,6 +15,7 @@ import com.adaptiverpg.combat.CombatAction;
 import com.adaptiverpg.combat.CombatActionType;
 import com.adaptiverpg.combat.CombatEngine;
 import com.adaptiverpg.combat.CombatResult;
+import com.adaptiverpg.combat.ElementalAffinity;
 import com.adaptiverpg.entities.Enemy;
 import com.adaptiverpg.entities.Player;
 import com.adaptiverpg.entities.Pet;
@@ -905,6 +906,9 @@ public final class GameEngine {
         DifficultyProfile profile = difficultyController.getCurrentProfile();
         profile.applyTo(activeEnemy);
         activeEnemy.scaleForStage(worldMap.getCurrentStage());
+        if (activeEnemy.getElement() == Element.NEUTRAL) {
+            activeEnemy.setElement(Element.ofTheme(worldMap.getTheme()));
+        }
         if (activeEnemy.isBoss()) {
             activeEnemy.rename(BossArt.name(worldMap.getTheme()));
         }
@@ -916,11 +920,14 @@ public final class GameEngine {
         this.combatVisual.reset();
         this.combatLog.clear();
         String tierName = profile.getTier().getDisplayName();
+        String elemInfo = "Elemen: " + activeEnemy.getElement().label
+            + " (Lemah: " + ElementalAffinity.weaknessHint(activeEnemy.getElement()) + ")";
         if (activeEnemy.isBoss()) {
-            pushLog(String.format("MYTHICAL BOSS: %s (%s) blocks your path! [%s %.2fx]",
-                activeEnemy.getName(), activeEnemy.getTitle(), tierName, profile.scalarLevel()));
+            pushLog(String.format("BOS MITOLOGI: %s (%s) menghadang! [%s %.2fx] %s",
+                activeEnemy.getName(), activeEnemy.getTitle(), tierName, profile.scalarLevel(), elemInfo));
         } else {
-            pushLog(String.format("A wild %s appeared! [%s %.2fx]", activeEnemy.getName(), tierName, profile.scalarLevel()));
+            pushLog(String.format("%s menghadang! [%s %.2fx] %s",
+                activeEnemy.getName(), tierName, profile.scalarLevel(), elemInfo));
         }
 
         transitionTo(GameState.COMBAT);
@@ -1775,26 +1782,33 @@ public final class GameEngine {
             buffer.drawBar(19, statsY + 1, cardW - 19, player.getHp(), player.getEffectiveMaxHp(), hpColor(player.getHpRatio()), renderMode);
             buffer.drawText(5, statsY + 2, String.format("%s%3d/%3d ", mpTag, player.getMp(), player.getMaxMp()), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
             buffer.drawBar(19, statsY + 2, cardW - 19, player.getMp(), player.getMaxMp(), ColorPalette.MP_BAR, renderMode);
-            buffer.drawText(5, statsY + 3, String.format("ATK %d  %sDEF %d  %sCRIT %d%%  %s%d",
+            String heroBadges = player.formatStatusBadges();
+            buffer.drawText(5, statsY + 3, clip(String.format("ATK %d  %sDEF %d  %sCRIT %d%%  %s%d%s",
                 player.getEffectiveAttack(),
                 ascii ? "" : "\uF132 ", player.getEffectiveDefense(),
                 ascii ? "" : "\uF0E7 ", Math.round(player.getEffectiveCritChance() * 100),
-                ascii ? "Gold " : "\uF219 ", player.getGold()),
-                ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+                ascii ? "Gold " : "\uF219 ", player.getGold(),
+                heroBadges.isEmpty() ? "" : "  " + heroBadges), cardW - 4),
+                heroBadges.isEmpty() ? ColorPalette.MUTED : ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
 
             int rightX = 5 + cardW;
-            String enemyHeader = (activeEnemy.isBoss() ? (ascii ? "[BOSS] " : "\uF521 BOSS: ") : "")
-                + activeEnemy.getName() + " [" + activeEnemy.getArchetypeId().toUpperCase() + "]";
+            String enemyHeader = (activeEnemy.isBoss() ? (ascii ? "[BOS] " : "\uF521 BOS: ") : "")
+                + activeEnemy.getName() + " [" + activeEnemy.getElement().label + "]";
             buffer.drawStyledBox(rightX, statsY, cardW, 5, enemyHeader, ColorPalette.DANGER, renderMode);
             buffer.drawText(rightX + 2, statsY + 1, String.format("%s%3d/%3d ", hpTag, activeEnemy.getHp(), activeEnemy.getEffectiveMaxHp()), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
             buffer.drawBar(rightX + 16, statsY + 1, cardW - 19, activeEnemy.getHp(), activeEnemy.getEffectiveMaxHp(), hpColor(activeEnemy.getHpRatio()), renderMode);
-            buffer.drawText(rightX + 2, statsY + 2, String.format("ATK %d  %sDEF %d  SPD %d",
-                activeEnemy.getEffectiveAttack(), ascii ? "" : "\uF132 ", activeEnemy.getEffectiveDefense(), activeEnemy.getSpeed()),
+            buffer.drawText(rightX + 2, statsY + 2, String.format("ATK %d  %sDEF %d  Lemah: %s",
+                activeEnemy.getEffectiveAttack(), ascii ? "" : "\uF132 ", activeEnemy.getEffectiveDefense(),
+                ElementalAffinity.weaknessHint(activeEnemy.getElement())),
                 ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
             buffer.drawPill(rightX + cardW - tierLabel.length() - 6, statsY + 2,
                 " " + tierLabel.toUpperCase() + " ", ColorPalette.BG_DEFAULT, tierColor(profile.getTier()), renderMode);
-            buffer.drawText(rightX + 2, statsY + 3, "Last Intent: " + (previousEnemyIntent != null ? previousEnemyIntent.getDisplayName() : "Sizing you up..."),
-                ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            String enemyBadges = activeEnemy.formatStatusBadges();
+            String statusLine = enemyBadges.isEmpty()
+                ? "Aksi Terakhir: " + (previousEnemyIntent != null ? previousEnemyIntent.getDisplayName() : "Mengamati polamu...")
+                : "Status: " + enemyBadges;
+            buffer.drawText(rightX + 2, statsY + 3, clip(statusLine, cardW - 4),
+                enemyBadges.isEmpty() ? ColorPalette.HIGHLIGHT : ColorPalette.ARCANE, ColorPalette.BG_DEFAULT);
         }
 
         int menuY = compact ? Math.min(statsY + 4, h - 8) : statsY + 6;

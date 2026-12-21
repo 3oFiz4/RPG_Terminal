@@ -3,6 +3,7 @@ package com.adaptiverpg.entities;
 import com.adaptiverpg.ai.EnemyDecisionPolicy;
 import com.adaptiverpg.ai.EnemyIntent;
 import com.adaptiverpg.ai.PlayerTendencyTracker;
+import com.adaptiverpg.renderer.Element;
 
 import java.util.Objects;
 import java.util.Random;
@@ -30,6 +31,10 @@ public abstract class Enemy extends Entity {
     private double stageAttack = 1.0;
     private double stageHp = 1.0;
     private String stageName;
+    private Element element = Element.NEUTRAL;
+
+    public Element getElement() { return element; }
+    public void setElement(Element element) { this.element = element == null ? Element.NEUTRAL : element; }
 
     /** Makes enemies tougher the deeper the stage (0-based). */
     public void scaleForStage(int stage) {
@@ -139,7 +144,7 @@ public abstract class Enemy extends Entity {
 
     @Override
     public int getEffectiveDefense() {
-        return Math.max(0, (int) Math.round(getBaseDefense() * defenseMultiplier));
+        return applyDefenseStatusModifier((int) Math.round(getBaseDefense() * defenseMultiplier));
     }
 
     public EnemyIntent chooseIntent(Player target, PlayerTendencyTracker tendencies, Random random) {

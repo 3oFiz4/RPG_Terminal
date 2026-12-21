@@ -5,6 +5,7 @@ import com.adaptiverpg.audio.MusicPlayer;
 import com.adaptiverpg.combat.CombatAction;
 import com.adaptiverpg.combat.CombatEngine;
 import com.adaptiverpg.combat.CombatResult;
+import com.adaptiverpg.combat.StatusEffect;
 import com.adaptiverpg.input.InputAction;
 import com.adaptiverpg.input.InputHandler;
 import com.adaptiverpg.renderer.ColorPalette;
@@ -208,6 +209,9 @@ public final class GameLoop {
                 engine.getSoundManager().playLevelUp();
                 engine.pushLog("LEVEL UP! Hero reached Lv." + engine.getPlayer().getLevel() + "! HP & MP restored!");
             }
+        } else if (engine.getActiveEnemy().hasStatus(StatusEffect.FREEZE)) {
+            // Musuh membeku: langsung proses fase musuh tanpa slider serangan/parry.
+            finalResult = engine.executeInteractiveEnemyPhase(playerPhase, false, 1.0, false);
         } else {
             EnemyTimingResult enemyTiming = runEnemyAttackSlider(profile);
             boolean playerParried = runParryWindow(profile);
@@ -309,11 +313,14 @@ public final class GameLoop {
 
     private boolean runEnemyParrySlider(DifficultyProfile profile, boolean playerWasPerfect) throws IOException {
         boolean isBoss = engine.getActiveEnemy().isBoss();
-        if (random.nextDouble() >= profile.getEnemyParryAttemptChance(isBoss)) {
+        boolean shocked = engine.getActiveEnemy().hasStatus(StatusEffect.SHOCK);
+        double attemptChance = profile.getEnemyParryAttemptChance(isBoss) * (shocked ? 0.45 : 1.0);
+        if (random.nextDouble() >= attemptChance) {
             return false;
         }
 
-        boolean willParry = random.nextDouble() < profile.getEnemyParrySuccessChance(isBoss, playerWasPerfect);
+        double successChance = profile.getEnemyParrySuccessChance(isBoss, playerWasPerfect) * (shocked ? 0.55 : 1.0);
+        boolean willParry = random.nextDouble() < successChance;
         double targetCenter = 0.55;
         double yellowHalf = 0.11;
         double stopCursor = willParry
@@ -399,8 +406,11 @@ public final class GameLoop {
         GameEngine.CombatVisualState visual = engine.getCombatVisual();
         long sweepMs = profile.getParrySweepDurationMs();
         double targetCenter = 0.42 + random.nextDouble() * 0.34;
-        double yellowHalf = profile.getParryYellowHalfWidth();
-        String prompt = "!! " + engine.getActiveEnemy().getName() + " attacks! Hit [SPACE] on YELLOW to PARRY! !!";
+        boolean shocked = engine.getActiveEnemy().hasStatus(StatusEffect.SHOCK);
+        double yellowHalf = Math.min(0.24, profile.getParryYellowHalfWidth() * (shocked ? 1.38 : 1.0));
+        String prompt = shocked
+            ? "!! " + engine.getActiveEnemy().getName() + " TERKEJUT! Zona PARRY melebar — tekan [SPASI] di KUNING! !!"
+            : "!! " + engine.getActiveEnemy().getName() + " menyerang! Tekan [SPASI] di KUNING untuk PARRY! !!";
 
         long startMs = System.currentTimeMillis();
         boolean parried = false;

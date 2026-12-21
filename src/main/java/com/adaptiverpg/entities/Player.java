@@ -116,7 +116,8 @@ public final class Player extends Entity {
 
     @Override
     public int getEffectiveDefense() {
-        return getBaseDefense() + (level - 1) + (equippedArmor != null ? equippedArmor.getDefenseBonus() : 0);
+        int raw = getBaseDefense() + (level - 1) + (equippedArmor != null ? equippedArmor.getDefenseBonus() : 0);
+        return applyDefenseStatusModifier(raw);
     }
 
     @Override

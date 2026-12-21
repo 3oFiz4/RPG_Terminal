@@ -3,9 +3,11 @@ package com.adaptiverpg.combat;
 import com.adaptiverpg.ai.EnemyIntent;
 import com.adaptiverpg.ai.PlayerTendencyTracker;
 import com.adaptiverpg.entities.Enemy;
+import com.adaptiverpg.entities.Entity;
 import com.adaptiverpg.entities.Player;
 import com.adaptiverpg.inventory.Item;
 import com.adaptiverpg.inventory.Potion;
+import com.adaptiverpg.renderer.Element;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +43,8 @@ public final class CombatEngine {
     private final Random random;
     private final PlayerTendencyTracker tendencyTracker = new PlayerTendencyTracker();
     private int turnNumber;
+    private boolean lastTurnSuperEffective;
+    private StatusEffect lastInflictedStatus;
 
     public CombatEngine() {
         this(new Random());
@@ -55,14 +59,26 @@ public final class CombatEngine {
         Objects.requireNonNull(player);
         Objects.requireNonNull(enemy);
         this.turnNumber = 0;
+        this.lastTurnSuperEffective = false;
+        this.lastInflictedStatus = null;
         this.tendencyTracker.reset();
         player.clearTurnDefense();
+        player.clearStatusEffects();
         player.resetAbilityCooldowns();
         enemy.clearTurnDefense();
+        enemy.clearStatusEffects();
     }
 
     public int getTurnNumber() {
         return turnNumber;
+    }
+
+    public boolean isLastTurnSuperEffective() {
+        return lastTurnSuperEffective;
+    }
+
+    public StatusEffect getLastInflictedStatus() {
+        return lastInflictedStatus;
     }
 
     public PlayerTendencyTracker getTendencyTracker() {
@@ -153,9 +169,23 @@ public final class CombatEngine {
         }
 
         turnNumber++;
+        this.lastTurnSuperEffective = false;
+        this.lastInflictedStatus = null;
         player.clearTurnDefense();
 
         List<String> logs = new ArrayList<>();
+        if (!player.getActiveStatuses().isEmpty()) {
+            Entity.StatusTickOutcome playerTick = player.tickStatusEffects(random);
+            logs.addAll(playerTick.logs());
+            if (!player.isAlive()) {
+                logs.add(player.getName() + " tumbang akibat efek status!");
+                CombatResult defeat = new CombatResult(
+                    CombatResult.Status.PLAYER_DEFEAT, logs, action.getType(),
+                    0, playerTick.totalDamage(), false, false, false, false, null
+                );
+                return new PlayerPhaseOutcome(defeat, action.getType(), 0, false, false, false, logs);
+            }
+        }
         int playerDamage = 0;
         boolean playerCrit = false;
         boolean abilityEffective = false;
@@ -165,18 +195,26 @@ public final class CombatEngine {
 
         switch (action.getType()) {
             case ATTACK -> {
+                Element attackElement = Element.of(null, player.getEquippedWeapon().getId());
+                double elemMult = ElementalAffinity.multiplier(attackElement, enemy.getElement());
                 DamageCalculator.DamageOutcome outcome = damageCalculator.calculate(
                     player, enemy, safeTiming, 0, bonusCrit, false, false
                 );
-                int raw = enemyParried ? Math.max(1, (int) Math.round(outcome.damage() * 0.55)) : outcome.damage();
+                double scaled = outcome.damage() * elemMult;
+                int raw = enemyParried ? Math.max(1, (int) Math.round(scaled * 0.55)) : Math.max(1, (int) Math.round(scaled));
                 playerDamage = enemy.takeDamage(raw);
                 playerCrit = outcome.critical();
+                lastTurnSuperEffective = elemMult > 1.01;
                 logs.add(String.format(
-                    "%s attacks %s for %d damage%s%s.",
+                    "%s menyerang %s (%d dmg)%s%s%s.",
                     player.getName(), enemy.getName(), playerDamage,
-                    playerCrit ? " (CRITICAL!)" : "",
-                    enemyParried ? " [ENEMY PARRIED!]" : ""
+                    elementEffectivenessTag(elemMult),
+                    playerCrit ? " (KRITIS!)" : "",
+                    enemyParried ? " [DITANGKIS / ENEMY PARRIED!]" : ""
                 ));
+                if (enemy.isAlive()) {
+                    tryApplyElementalStatus(attackElement, enemy, false, playerCrit, lastTurnSuperEffective, logs);
+                }
                 if (outcome.mitigatedByDefense() && playerDamage <= 3) {
                     ineffective = true;
                 }
@@ -189,23 +227,31 @@ public final class CombatEngine {
                 if (ability.getTargetType() == Ability.TargetType.SELF) {
                     player.setDefending(true, ability.getPowerMultiplier());
                     abilityEffective = true;
-                    logs.add(String.format("%s casts %s, raising a protective barrier.", player.getName(), ability.getName()));
+                    logs.add(String.format("%s mengaktifkan %s, membentuk perisai pelindung.", player.getName(), ability.getName()));
                 } else {
+                    Element attackElement = Element.of(ability.getId(), player.getEquippedWeapon().getId());
+                    double elemMult = ElementalAffinity.multiplier(attackElement, enemy.getElement());
                     boolean pierce = ability.getEffectType() == Ability.EffectType.MAGICAL_DAMAGE;
                     double extraCrit = bonusCrit + (ability.getEffectType() == Ability.EffectType.PRIORITY_STRIKE ? 0.15 : 0.0);
                     DamageCalculator.DamageOutcome outcome = damageCalculator.calculate(
                         player, enemy, ability.getPowerMultiplier() * safeTiming, ability.getFlatBonus(), extraCrit, pierce, false
                     );
-                    int raw = enemyParried ? Math.max(1, (int) Math.round(outcome.damage() * 0.55)) : outcome.damage();
+                    double scaled = outcome.damage() * elemMult;
+                    int raw = enemyParried ? Math.max(1, (int) Math.round(scaled * 0.55)) : Math.max(1, (int) Math.round(scaled));
                     playerDamage = enemy.takeDamage(raw);
                     playerCrit = outcome.critical();
+                    lastTurnSuperEffective = elemMult > 1.01;
                     abilityEffective = playerDamage >= Math.max(8, player.getEffectiveAttack());
                     logs.add(String.format(
-                        "%s uses %s on %s for %d damage%s%s.",
+                        "%s memakai %s pada %s (%d dmg)%s%s%s.",
                         player.getName(), ability.getName(), enemy.getName(), playerDamage,
-                        playerCrit ? " (CRITICAL!)" : "",
-                        enemyParried ? " [ENEMY PARRIED!]" : ""
+                        elementEffectivenessTag(elemMult),
+                        playerCrit ? " (KRITIS!)" : "",
+                        enemyParried ? " [DITANGKIS / ENEMY PARRIED!]" : ""
                     ));
+                    if (enemy.isAlive()) {
+                        tryApplyElementalStatus(attackElement, enemy, true, playerCrit, lastTurnSuperEffective, logs);
+                    }
                 }
             }
             case ITEM -> {
@@ -290,10 +336,38 @@ public final class CombatEngine {
     ) {
         List<String> logs = new ArrayList<>(playerPhase.logs());
         enemy.clearTurnDefense();
+
+        Entity.StatusTickOutcome statusTick = enemy.tickStatusEffects(random);
+        logs.addAll(statusTick.logs());
+        if (!enemy.isAlive()) {
+            player.grantRewards(enemy.getXpReward(), enemy.getGoldReward());
+            logs.add(String.format(
+                "%s tumbang oleh efek status! Dapat %d XP dan %d Gold.",
+                enemy.getName(), enemy.getXpReward(), enemy.getGoldReward()
+            ));
+            player.tickAbilityCooldowns();
+            return new CombatResult(
+                CombatResult.Status.PLAYER_VICTORY, logs, playerPhase.actionType(),
+                playerPhase.damageDealt() + statusTick.totalDamage(), 0, playerPhase.criticalHit(),
+                false, playerPhase.abilityEffective(), playerPhase.ineffective(), null
+            );
+        }
+        if (statusTick.skipTurn()) {
+            player.tickAbilityCooldowns();
+            return new CombatResult(
+                CombatResult.Status.ONGOING, logs, playerPhase.actionType(),
+                playerPhase.damageDealt() + statusTick.totalDamage(), 0, playerPhase.criticalHit(),
+                false, playerPhase.abilityEffective(), playerPhase.ineffective(), null
+            );
+        }
+
         EnemyIntent intent = enemy.chooseIntent(player, tendencyTracker, random);
         int damageToPlayer = 0;
         boolean defenseSucceeded = false;
         double safeEnemyMult = Math.max(0.70, Math.min(1.45, enemyTimingMultiplier));
+        if (statusTick.slowed()) {
+            safeEnemyMult *= 0.85;
+        }
 
         if (intent.isDefensive()) {
             double reduction = intent == EnemyIntent.BONE_SHIELD ? 0.55 : 0.45;
@@ -344,6 +418,18 @@ public final class CombatEngine {
             }
             msg.append(".");
             logs.add(msg.toString());
+
+            // Serangan musuh berelemen berpeluang ringan memicu efek status jika tidak ditangkis
+            if (player.isAlive() && !parried && !defenseSucceeded && damageToPlayer > 0
+                && enemy.getElement() != Element.NEUTRAL && random.nextDouble() < 0.16) {
+                ElementalAffinity.statusFor(enemy.getElement()).ifPresent(eff -> {
+                    if (eff != StatusEffect.FREEZE && eff != StatusEffect.SHOCK) {
+                        player.applyStatus(eff, 2);
+                        logs.add(String.format("%s terkena efek %s dari elemen %s musuh!",
+                            player.getName(), eff.getBadge(), enemy.getElement().label));
+                    }
+                });
+            }
         }
 
         player.tickAbilityCooldowns();
@@ -360,5 +446,39 @@ public final class CombatEngine {
             playerPhase.damageDealt(), damageToPlayer, playerPhase.criticalHit(),
             defenseSucceeded, playerPhase.abilityEffective(), playerPhase.ineffective(), intent
         );
+    }
+
+    private static String elementEffectivenessTag(double multiplier) {
+        if (multiplier > 1.01) {
+            return " [SANGAT EFEKTIF 1.5x!]";
+        }
+        if (multiplier < 0.99) {
+            return " [Kurang efektif 0.7x]";
+        }
+        return "";
+    }
+
+    private void tryApplyElementalStatus(
+        Element attackElement,
+        Enemy target,
+        boolean isAbility,
+        boolean critical,
+        boolean superEffective,
+        List<String> logs
+    ) {
+        Optional<StatusEffect> statusOpt = ElementalAffinity.statusFor(attackElement);
+        if (statusOpt.isEmpty()) {
+            return;
+        }
+        double chance = (isAbility ? 0.55 : 0.35) + (critical ? 0.20 : 0.0) + (superEffective ? 0.15 : 0.0);
+        if (random.nextDouble() < Math.min(0.95, chance)) {
+            StatusEffect eff = statusOpt.get();
+            target.applyStatus(eff);
+            this.lastInflictedStatus = eff;
+            int stacks = target.getStatusStacks(eff);
+            String stackNote = stacks > 1 ? " (x" + stacks + ")" : "";
+            logs.add(String.format("%s terkena status %s%s! (%s)",
+                target.getName(), eff.getBadge(), stackNote, eff.getDescription()));
+        }
     }
 }
