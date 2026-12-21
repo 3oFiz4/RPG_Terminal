@@ -1,6 +1,7 @@
 package com.adaptiverpg.combat;
 
 import com.adaptiverpg.ai.BossPhaseStance;
+import com.adaptiverpg.ai.EnemyAI;
 import com.adaptiverpg.ai.EnemyIntent;
 import com.adaptiverpg.ai.PlayerTendencyTracker;
 import com.adaptiverpg.entities.Enemy;
@@ -46,6 +47,7 @@ public final class CombatEngine {
     private int turnNumber;
     private boolean lastTurnSuperEffective;
     private StatusEffect lastInflictedStatus;
+    private String lastEnemyDecisionReason = "";
 
     public CombatEngine() {
         this(new Random());
@@ -62,6 +64,7 @@ public final class CombatEngine {
         this.turnNumber = 0;
         this.lastTurnSuperEffective = false;
         this.lastInflictedStatus = null;
+        this.lastEnemyDecisionReason = "";
         this.tendencyTracker.reset();
         player.clearTurnDefense();
         player.clearStatusEffects();
@@ -80,6 +83,10 @@ public final class CombatEngine {
 
     public StatusEffect getLastInflictedStatus() {
         return lastInflictedStatus;
+    }
+
+    public String getLastEnemyDecisionReason() {
+        return lastEnemyDecisionReason;
     }
 
     public PlayerTendencyTracker getTendencyTracker() {
@@ -388,6 +395,7 @@ public final class CombatEngine {
         }
 
         EnemyIntent intent = enemy.chooseIntent(player, tendencyTracker, random);
+        this.lastEnemyDecisionReason = EnemyAI.explainDecision(enemy, intent, tendencyTracker);
         int damageToPlayer = 0;
         boolean defenseSucceeded = false;
         double safeEnemyMult = Math.max(0.70, Math.min(1.45, enemyTimingMultiplier));

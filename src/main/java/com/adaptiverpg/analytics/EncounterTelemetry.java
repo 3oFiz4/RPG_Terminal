@@ -37,6 +37,8 @@ public final class EncounterTelemetry {
     private int adaptationsAfterShift;
     private int sliderAttempts;
     private int sliderHits;
+    private int parryAttempts;
+    private int parrySuccesses;
     private int smartDecisions;
     private int decisionEvaluations;
 
@@ -125,6 +127,16 @@ public final class EncounterTelemetry {
     }
 
     /**
+     * Mencatat hasil percobaan parry interaktif pemain.
+     */
+    public void recordParryOutcome(boolean succeeded) {
+        this.parryAttempts++;
+        if (succeeded) {
+            this.parrySuccesses++;
+        }
+    }
+
+    /**
      * Records contextual decision quality: what the player chose given current HP, enemy guard, and outcome.
      */
     public void recordDecisionContext(
@@ -191,6 +203,12 @@ public final class EncounterTelemetry {
     public int getSliderAttempts() { return sliderAttempts; }
     public int getSliderHits() { return sliderHits; }
     public int getSliderMisses() { return Math.max(0, sliderAttempts - sliderHits); }
+    public int getParryAttempts() { return parryAttempts; }
+    public int getParrySuccesses() { return parrySuccesses; }
+
+    public double getParryAccuracy() {
+        return parryAttempts == 0 ? Double.NaN : (double) parrySuccesses / parryAttempts;
+    }
 
     public double getSliderAccuracy() {
         return sliderAttempts == 0 ? Double.NaN : (double) sliderHits / sliderAttempts;

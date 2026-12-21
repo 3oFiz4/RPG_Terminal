@@ -215,6 +215,7 @@ public final class GameLoop {
         } else {
             EnemyTimingResult enemyTiming = runEnemyAttackSlider(profile);
             boolean playerParried = runParryWindow(profile);
+            engine.recordInteractiveParryOutcome(playerParried);
             finalResult = engine.executeInteractiveEnemyPhase(
                 playerPhase,
                 playerParried,

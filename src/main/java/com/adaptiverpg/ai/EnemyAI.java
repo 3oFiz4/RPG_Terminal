@@ -15,6 +15,56 @@ public final class EnemyAI {
     private EnemyAI() {}
 
     /**
+     * Menghasilkan penjelasan ringkas dalam Bahasa Indonesia tentang alasan AI musuh memilih tindakannya.
+     */
+    public static String explainDecision(Enemy self, EnemyIntent intent, PlayerTendencyTracker tendencies) {
+        if (self == null || intent == null) {
+            return "";
+        }
+        String intentId = localizedIntent(intent);
+        if (self.isPhaseTwo() && self.getPhaseStance() != null) {
+            return String.format("Fase 2 (%s) menangkal %s -> %s",
+                self.getPhaseStance().getDisplayName(),
+                self.getPhaseStance().getCounteredLabel(),
+                intentId);
+        }
+        if (tendencies != null && tendencies.getWindowCount() >= 1) {
+            if (intent == EnemyIntent.GUARD_BREAK
+                && (tendencies.getConsecutiveDefends() >= 1 || tendencies.recentRatio(CombatActionType.DEFEND) >= 0.30)) {
+                int pct = (int) Math.round(tendencies.recentRatio(CombatActionType.DEFEND) * 100);
+                return String.format("Terlalu sering bertahan (%d%%) -> %s", pct, intentId);
+            }
+            if (intent == EnemyIntent.INTERRUPT && tendencies.recentRatio(CombatActionType.ABILITY) >= 0.45) {
+                int pct = (int) Math.round(tendencies.recentRatio(CombatActionType.ABILITY) * 100);
+                return String.format("Sering memakai Jurus (%d%%) -> %s", pct, intentId);
+            }
+            if (intent == EnemyIntent.BONE_SHIELD && tendencies.recentRatio(CombatActionType.ATTACK) >= 0.50) {
+                int pct = (int) Math.round(tendencies.recentRatio(CombatActionType.ATTACK) * 100);
+                return String.format("Dominan Serang fisik (%d%%) -> %s", pct, intentId);
+            }
+            if (intent == EnemyIntent.AGGRESSIVE_STRIKE && tendencies.isPredictable()) {
+                return String.format("Pola aksi berulang (%dx) -> %s", tendencies.getConsecutiveSameAction(), intentId);
+            }
+        }
+        return String.format("Agresi AI %d%% -> %s", Math.round(self.getAggression() * 100), intentId);
+    }
+
+    public static String localizedIntent(EnemyIntent intent) {
+        if (intent == null) {
+            return "-";
+        }
+        return switch (intent) {
+            case BASIC_ATTACK -> "Serangan Dasar";
+            case AGGRESSIVE_STRIKE -> "Serangan Membabi Buta";
+            case DEFEND -> "Kuda-Kuda Bertahan";
+            case GUARD_BREAK -> "Penghancur Perisai";
+            case INTERRUPT -> "Gangguan Sihir";
+            case HEAVY_CLEAVE -> "Tebasan Berat";
+            case BONE_SHIELD -> "Perisai Tulang";
+        };
+    }
+
+    /**
      * Goblin: fast, aggressive, opportunistic; disrupts frequent ability users
      * and punishes predictable play.
      */

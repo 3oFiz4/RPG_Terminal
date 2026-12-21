@@ -88,6 +88,7 @@ public final class InputHandler {
                 case ' ' -> InputAction.TIMED_ACTION;
                 case 'p' -> InputAction.OPEN_SHOP;
                 case 'i' -> InputAction.OPEN_INVENTORY;
+                case 't' -> InputAction.OPEN_TELEMETRY;
                 case 'm' -> InputAction.TOGGLE_RENDER_MODE;
                 case 'f' -> InputAction.TOGGLE_DIFFICULTY_MODE;
                 case 'n' -> InputAction.TOGGLE_SOUND;

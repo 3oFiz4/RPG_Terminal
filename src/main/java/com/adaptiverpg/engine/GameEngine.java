@@ -262,6 +262,7 @@ public final class GameEngine {
     private boolean running = true;
     private boolean dirty = true;
     private boolean labyrinthConquered = false;
+    private boolean telemetryDashboardOpen = false;
 
     public GameEngine(GameConfig config) {
         this(config, new Random());
@@ -328,6 +329,8 @@ public final class GameEngine {
         canvas.flush(buffer, 0, 0);
     }
 
+    public boolean isTelemetryDashboardOpen() { return telemetryDashboardOpen; }
+
     private void renderGameOver(ScreenBuffer buffer) {
         if (renderMode == RenderMode.PLAIN_ASCII) {
             renderSummaryScreen(buffer, "GAME OVER", ColorPalette.DANGER);
@@ -337,7 +340,10 @@ public final class GameEngine {
             new com.adaptiverpg.renderer.PixelCanvas(buffer.getWidth(), buffer.getHeight());
         com.adaptiverpg.renderer.DefeatFx.draw(canvas, gearedHero(), System.currentTimeMillis() - victoryStartedAt);
         canvas.flush(buffer, 0, 0);
-        button(buffer, buffer.getWidth() / 2 - 15, buffer.getHeight() - 5, 30, 3, "LANJUT [Enter]",
+        int cx = buffer.getWidth() / 2;
+        button(buffer, cx - 32, buffer.getHeight() - 5, 30, 3, "DASBOR ANALITIK [T]",
+            ColorPalette.BORDER, InputAction.OPEN_TELEMETRY);
+        button(buffer, cx + 2, buffer.getHeight() - 5, 30, 3, "LANJUT [Enter]",
             ColorPalette.HIGHLIGHT, InputAction.CONFIRM);
     }
 
@@ -361,6 +367,20 @@ public final class GameEngine {
         }
         if (action == InputAction.QUIT) {
             this.running = false;
+            return;
+        }
+        if (action == InputAction.OPEN_TELEMETRY) {
+            this.telemetryDashboardOpen = !this.telemetryDashboardOpen;
+            soundManager.playMenuSelect();
+            this.dirty = true;
+            return;
+        }
+        if (telemetryDashboardOpen) {
+            if (action == InputAction.CANCEL || action == InputAction.CONFIRM) {
+                this.telemetryDashboardOpen = false;
+                soundManager.playMenuSelect();
+                this.dirty = true;
+            }
             return;
         }
         if (action == InputAction.TOGGLE_RENDER_MODE) {
@@ -430,6 +450,12 @@ public final class GameEngine {
     public void recordInteractiveSliderOutcome(int hits, int totalStages) {
         if (activeEncounterTelemetry != null) {
             activeEncounterTelemetry.recordSliderOutcome(hits, totalStages);
+        }
+    }
+
+    public void recordInteractiveParryOutcome(boolean succeeded) {
+        if (activeEncounterTelemetry != null) {
+            activeEncounterTelemetry.recordParryOutcome(succeeded);
         }
     }
 
@@ -1070,6 +1096,10 @@ public final class GameEngine {
             wasEnemyDefending,
             player.getHpRatio()
         );
+        if (result.getEnemyIntent() != null) {
+            String reason = combatEngine.getLastEnemyDecisionReason();
+            telemetry.recordAiDecision(activeEnemy.getName(), result.getEnemyIntent(), reason);
+        }
         previousEnemyIntent = result.getEnemyIntent();
 
         if (result.isEncounterOver()) {
@@ -1082,6 +1112,12 @@ public final class GameEngine {
             if (!fled) {
                 bayesianEstimator.updateFromEncounter(activeEncounterTelemetry);
                 difficultyController.update(bayesianEstimator.getCurrentModel(), victory, player.getHpRatio());
+                telemetry.recordSkillSnapshot(
+                    activeEnemy.getName(),
+                    victory,
+                    bayesianEstimator.getCurrentModel(),
+                    difficultyController.getCurrentProfile()
+                );
                 recentDefeats = victory ? 0 : recentDefeats + 1;
                 refreshWorldDirector();
             }
@@ -1343,6 +1379,146 @@ public final class GameEngine {
             case VICTORY -> renderVictory(buffer);
             case GAME_OVER -> renderGameOver(buffer);
         }
+        if (telemetryDashboardOpen) {
+            buttons.clear();
+            renderTelemetryDashboard(buffer);
+        }
+    }
+
+    /**
+     * Dasbor Telemetri & Analitik Bayesian (in-game / pasca-lari) dalam Bahasa Indonesia.
+     * Menampilkan kurva skill Bayesian, akurasi parry & slider, pola aksi favorit, serta alasan keputusan AI musuh.
+     */
+    private void renderTelemetryDashboard(ScreenBuffer buffer) {
+        int w = buffer.getWidth();
+        int h = buffer.getHeight();
+        buffer.fillRect(0, 0, w, h, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(0, 0, w, h, "DASBOR TELEMETRI & ANALITIK BAYESIAN", ColorPalette.HIGHLIGHT, renderMode);
+        button(buffer, Math.max(2, w - 20), 1, 18, 1, "TUTUP [T/Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+
+        PlayerSkillModel model = bayesianEstimator.getCurrentModel();
+        DifficultyProfile profile = difficultyController.getCurrentProfile();
+        String tierName = profile.getTier().getDisplayName();
+
+        buffer.drawText(3, 1, clip(String.format(
+            "Tingkat: %s (%.2fx) | Keyakinan: %d%% | Pertarungan: %d (Menang: %d) | Direktur: %s",
+            tierName, profile.scalarLevel(),
+            Math.round(model.getConfidence() * 100),
+            telemetry.getCompletedEncounterCount(),
+            telemetry.getVictoryCount(),
+            directorPlan.mode().getDisplayName()), Math.max(20, w - 25)),
+            ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
+
+        boolean wide = w >= 108 && h >= 30;
+        int leftW = wide ? (w - 6) / 2 : w - 4;
+        int rightX = wide ? leftW + 4 : 2;
+        int rightW = wide ? (w - rightX - 2) : w - 4;
+        int topH = wide ? Math.max(15, (h - 6) / 2 + 2) : 11;
+
+        // Panel Kiri Atas: Kurva Skill Bayesian & Distribusi Posterior
+        buffer.drawStyledBox(2, 3, leftW, topH, "KURVA SKILL BAYESIAN & POSTERIOR", ColorPalette.BORDER, renderMode);
+        int barW = Math.max(10, Math.min(26, leftW - 24));
+        buffer.drawText(4, 4, String.format("Pemula   %3d%%", Math.round(model.probabilityOf(SkillLevel.BEGINNER) * 100)),
+            ColorPalette.SUCCESS, ColorPalette.BG_DEFAULT);
+        buffer.drawBar(18, 4, barW, (int) Math.round(model.probabilityOf(SkillLevel.BEGINNER) * 100), 100, ColorPalette.SUCCESS, renderMode);
+
+        buffer.drawText(4, 5, String.format("Menengah %3d%%", Math.round(model.probabilityOf(SkillLevel.INTERMEDIATE) * 100)),
+            ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        buffer.drawBar(18, 5, barW, (int) Math.round(model.probabilityOf(SkillLevel.INTERMEDIATE) * 100), 100, ColorPalette.HIGHLIGHT, renderMode);
+
+        buffer.drawText(4, 6, String.format("Mahir    %3d%%", Math.round(model.probabilityOf(SkillLevel.ADVANCED) * 100)),
+            ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
+        buffer.drawBar(18, 6, barW, (int) Math.round(model.probabilityOf(SkillLevel.ADVANCED) * 100), 100, ColorPalette.DANGER, renderMode);
+
+        List<PlayerTelemetry.SkillHistoryPoint> curve = telemetry.getSkillCurve();
+        int chartTop = 8;
+        int chartH = Math.max(3, topH - 7);
+        if (curve.isEmpty()) {
+            buffer.drawText(4, chartTop + 1, "Belum ada data kurva. Selesaikan pertarungan untuk melihat grafik!",
+                ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        } else {
+            int maxPoints = Math.min(curve.size(), Math.max(1, (leftW - 10) / 3));
+            int startIdx = Math.max(0, curve.size() - maxPoints);
+            buffer.drawText(4, chartTop, "Kurva Skor Skill (0-100%) per Pertarungan:", ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            int plotTop = chartTop + 1;
+            int plotRows = Math.max(2, chartH - 2);
+            for (int r = 0; r < plotRows; r++) {
+                int pctLabel = 100 - (r * 100 / Math.max(1, plotRows - 1));
+                buffer.drawText(4, plotTop + r, String.format("%3d|", pctLabel), ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            }
+            for (int i = 0; i < maxPoints; i++) {
+                PlayerTelemetry.SkillHistoryPoint pt = curve.get(startIdx + i);
+                int colX = 9 + i * 3;
+                int filledRows = Math.max(1, (int) Math.round(pt.expectedSkill() * plotRows));
+                TextColor colColor = pt.victory() ? tierColor(pt.tier()) : ColorPalette.DANGER;
+                char block = renderMode == RenderMode.PLAIN_ASCII ? '#' : '\u2588';
+                for (int r = 0; r < filledRows && r < plotRows; r++) {
+                    int rowY = plotTop + plotRows - 1 - r;
+                    buffer.setCell(colX, rowY, block, colColor, ColorPalette.BG_DEFAULT);
+                    buffer.setCell(colX + 1, rowY, block, colColor, ColorPalette.BG_DEFAULT);
+                }
+                if (plotTop + plotRows < 3 + topH - 1) {
+                    buffer.drawText(colX, plotTop + plotRows, String.format("%2d", pt.encounterIndex() % 100),
+                        ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+                }
+            }
+        }
+
+        // Panel Kanan Atas: Akurasi Parry, Slider & Pola Serangan Favorit
+        if (wide) {
+            buffer.drawStyledBox(rightX, 3, rightW, topH, "AKURASI PARRY & POLA SERANGAN FAVORIT", ColorPalette.SUCCESS, renderMode);
+            double parryAcc = telemetry.getOverallParryAccuracy();
+            String parryText = Double.isNaN(parryAcc)
+                ? "Belum ada percobaan parry"
+                : String.format("%d/%d (%d%%)", telemetry.getTotalParrySuccesses(), telemetry.getTotalParryAttempts(), Math.round(parryAcc * 100));
+            buffer.drawText(rightX + 2, 5, "Akurasi Parry  : " + parryText, ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            if (!Double.isNaN(parryAcc)) {
+                buffer.drawBar(rightX + 2, 6, Math.max(12, rightW - 6), (int) Math.round(parryAcc * 100), 100, ColorPalette.HIGHLIGHT, renderMode);
+            }
+
+            double sliderAcc = telemetry.getOverallSliderAccuracy();
+            String sliderText = Double.isNaN(sliderAcc)
+                ? "Belum ada data slider"
+                : String.format("%d/%d (%d%%)", telemetry.getTotalSliderHits(), telemetry.getTotalSliderAttempts(), Math.round(sliderAcc * 100));
+            buffer.drawText(rightX + 2, 8, "Akurasi Slider : " + sliderText, ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
+            if (!Double.isNaN(sliderAcc)) {
+                buffer.drawBar(rightX + 2, 9, Math.max(12, rightW - 6), (int) Math.round(sliderAcc * 100), 100, ColorPalette.BORDER, renderMode);
+            }
+
+            buffer.drawText(rightX + 2, 11, "Pola Aksi Favorit:", ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            java.util.Map<CombatActionType, Integer> counts = telemetry.getAggregatedActionCounts();
+            int totalActions = counts.values().stream().mapToInt(Integer::intValue).sum();
+            CombatActionType[] order = {CombatActionType.ATTACK, CombatActionType.ABILITY, CombatActionType.DEFEND, CombatActionType.ITEM};
+            String[] names = {"Serang  ", "Jurus   ", "Bertahan", "Ramuan  "};
+            TextColor[] cols = {ColorPalette.DANGER, ColorPalette.HIGHLIGHT, ColorPalette.BORDER, ColorPalette.SUCCESS};
+            int actBarW = Math.max(8, rightW - 28);
+            for (int i = 0; i < order.length && 12 + i < 3 + topH - 1; i++) {
+                int c = counts.getOrDefault(order[i], 0);
+                int pct = totalActions == 0 ? 0 : (int) Math.round(c * 100.0 / totalActions);
+                buffer.drawText(rightX + 2, 12 + i, String.format("%s %3d (%2d%%)", names[i], c, pct), cols[i], ColorPalette.BG_DEFAULT);
+                buffer.drawBar(rightX + 22, 12 + i, actBarW, pct, 100, cols[i], renderMode);
+            }
+        }
+
+        // Panel Bawah: Alasan Keputusan AI Musuh (Why the AI chose its counters)
+        int bottomY = 3 + topH + 1;
+        int bottomH = Math.max(5, h - bottomY - 1);
+        buffer.drawStyledBox(2, bottomY, w - 4, bottomH, "ALASAN KEPUTUSAN & COUNTER AI MUSUH", ColorPalette.ARCANE, renderMode);
+        List<PlayerTelemetry.AiDecisionRecord> decisions = telemetry.getAiDecisions();
+        if (decisions.isEmpty()) {
+            buffer.drawText(4, bottomY + 2, "Belum ada keputusan AI tercatat. Bertarunglah untuk melihat analisis counter AI!",
+                ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        } else {
+            int maxRows = Math.max(1, bottomH - 2);
+            int start = Math.max(0, decisions.size() - maxRows);
+            int row = bottomY + 1;
+            for (int i = start; i < decisions.size() && row < bottomY + bottomH - 1; i++) {
+                PlayerTelemetry.AiDecisionRecord rec = decisions.get(i);
+                String line = String.format("> [%s] %s", rec.enemyName(), rec.reason());
+                buffer.drawText(4, row++, clip(line, w - 8),
+                    rec.reason().contains("Fase 2") ? ColorPalette.ARCANE : ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            }
+        }
     }
 
     private void renderMainMenu(ScreenBuffer buffer) {
@@ -1556,7 +1732,7 @@ public final class GameEngine {
             renderAnalyticsPanel(buffer, Math.min(48, Math.max(26, w - 30)), 4);
         }
 
-        buffer.drawText(3, h - 3, "[WASD/Arrows] Move  [P] Toko Pet  [I] Inventory & Gear  [V] Save  [M] Render  [F] Diff  [N] Sound  [Q] Quit",
+        buffer.drawText(3, h - 3, "[WASD] Gerak  [P] Toko  [I] Tas  [T] Analitik  [V] Simpan  [M] Mode  [F] Sulit  [N] Suara  [Q] Keluar",
             ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
         buffer.drawText(3, h - 2, statusBanner, ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
     }
@@ -1918,13 +2094,13 @@ public final class GameEngine {
         int bh = h >= 42 ? 3 : 1;
         int menuH = 4 * bh + 2;
         buffer.drawStyledBox(panelX, 2, panelW, menuH, "MENU", ColorPalette.HIGHLIGHT, renderMode);
-        String[] labels = {"TAS [I]", "TOKO [P]", "SIMPAN [V]", "SUARA [N]", "TAMPILAN [M]",
-            "SULIT [F]", "MENU [Esc]", "KELUAR [Q]"};
-        InputAction[] actions = {InputAction.OPEN_INVENTORY, InputAction.OPEN_SHOP, InputAction.SAVE_GAME,
-            InputAction.TOGGLE_SOUND, InputAction.TOGGLE_RENDER_MODE, InputAction.TOGGLE_DIFFICULTY_MODE,
-            InputAction.CANCEL, InputAction.QUIT};
-        TextColor[] colors = {ColorPalette.HIGHLIGHT, ColorPalette.SUCCESS, ColorPalette.BORDER, ColorPalette.BORDER,
-            ColorPalette.FG_DEFAULT, ColorPalette.FG_DEFAULT, ColorPalette.FG_DEFAULT, ColorPalette.DANGER};
+        String[] labels = {"TAS [I]", "TOKO [P]", "ANALITIK [T]", "SIMPAN [V]", "SUARA [N]",
+            "SULIT [F]", "TAMPILAN [M]", "KELUAR [Q]"};
+        InputAction[] actions = {InputAction.OPEN_INVENTORY, InputAction.OPEN_SHOP, InputAction.OPEN_TELEMETRY,
+            InputAction.SAVE_GAME, InputAction.TOGGLE_SOUND, InputAction.TOGGLE_DIFFICULTY_MODE,
+            InputAction.TOGGLE_RENDER_MODE, InputAction.QUIT};
+        TextColor[] colors = {ColorPalette.HIGHLIGHT, ColorPalette.SUCCESS, ColorPalette.ARCANE, ColorPalette.BORDER,
+            ColorPalette.BORDER, ColorPalette.FG_DEFAULT, ColorPalette.FG_DEFAULT, ColorPalette.DANGER};
         for (int i = 0; i < labels.length; i++) {
             button(buffer, panelX + 2 + (i % 2) * 17, 3 + (i / 2) * bh, 15, bh, labels[i], colors[i], actions[i]);
         }
