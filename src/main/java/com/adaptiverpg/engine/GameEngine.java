@@ -244,6 +244,7 @@ public final class GameEngine {
     private final SaveManager saveManager;
     private final SoundManager soundManager;
     private final AdaptiveWorldDirector worldDirector;
+    private final Codex codex;
     private final Random random;
     private final CombatVisualState combatVisual = new CombatVisualState();
 
@@ -263,6 +264,9 @@ public final class GameEngine {
     private boolean dirty = true;
     private boolean labyrinthConquered = false;
     private boolean telemetryDashboardOpen = false;
+    private boolean codexOpen = false;
+    private int codexTab = 0;
+    private int codexPage = 0;
 
     public GameEngine(GameConfig config) {
         this(config, new Random());
@@ -281,9 +285,25 @@ public final class GameEngine {
         this.saveManager = new SaveManager(config.getSaveFilePath());
         this.soundManager = new SoundManager(config.isSoundEnabled());
         this.worldDirector = new AdaptiveWorldDirector();
+        this.codex = new Codex();
         this.player = new Player("Hero");
         this.worldMap = new WorldMap();
         refreshWorldDirector();
+    }
+
+    public Codex getCodex() { return codex; }
+    public boolean isCodexOpen() { return codexOpen; }
+
+    private void announceAchievements(List<Achievement> unlocked) {
+        if (unlocked == null || unlocked.isEmpty()) {
+            return;
+        }
+        soundManager.playLevelUp();
+        for (Achievement ach : unlocked) {
+            String msg = "PENCAPAIAN TERBUKA: [" + ach.getTitle() + "] - " + ach.getDescription();
+            pushLog(msg);
+            statusBanner = msg;
+        }
     }
 
     public AdaptiveWorldDirector.DirectorPlan getDirectorPlan() {
@@ -370,9 +390,22 @@ public final class GameEngine {
             return;
         }
         if (action == InputAction.OPEN_TELEMETRY) {
+            this.codexOpen = false;
             this.telemetryDashboardOpen = !this.telemetryDashboardOpen;
             soundManager.playMenuSelect();
             this.dirty = true;
+            return;
+        }
+        if (action == InputAction.OPEN_CODEX) {
+            this.telemetryDashboardOpen = false;
+            this.codexOpen = !this.codexOpen;
+            this.codexPage = 0;
+            soundManager.playMenuSelect();
+            this.dirty = true;
+            return;
+        }
+        if (codexOpen) {
+            handleCodexInput(action);
             return;
         }
         if (telemetryDashboardOpen) {
@@ -457,6 +490,9 @@ public final class GameEngine {
         if (activeEncounterTelemetry != null) {
             activeEncounterTelemetry.recordParryOutcome(succeeded);
         }
+        if (succeeded) {
+            announceAchievements(codex.recordParrySuccess());
+        }
     }
 
     public CombatEngine.PlayerPhaseOutcome executeInteractivePlayerPhase(
@@ -532,6 +568,7 @@ public final class GameEngine {
         player.equipWeapon(weapon);
         soundManager.playLevelUp();
         statusBanner = (owned ? "Memakai " : "Membeli ") + weapon.getName() + "!";
+        announceAchievements(codex.recordWeapon(weapon));
     }
 
     private void renderWeaponShop(ScreenBuffer buffer) {
@@ -604,6 +641,7 @@ public final class GameEngine {
                 player.grantRewards(0, Pet.EGG_PRICE / 2);
                 statusBanner = "Dapat " + pet.getTitle() + " lagi, koin kembali " + Pet.EGG_PRICE / 2 + ".";
             }
+            announceAchievements(codex.recordPetHatched(pet));
         } else if (idx >= 1 && idx <= Pet.values().length) {
             Pet pet = Pet.values()[idx - 1];
             if (player.getPets().contains(pet)) {
@@ -772,9 +810,13 @@ public final class GameEngine {
             case OPTION_2 -> {
                 soundManager.playMenuSelect();
                 try {
-                    if (saveManager.load(player, worldMap, bayesianEstimator, difficultyController)) {
+                    if (saveManager.load(player, worldMap, bayesianEstimator, difficultyController, codex)) {
                         resetEncounters();
                         player.setPowerBuff(0);
+                        codex.recordWeapon(player.getEquippedWeapon());
+                        for (Pet p : player.getPets()) {
+                            codex.recordPetHatched(p);
+                        }
                         this.statusBanner = "Permainan dimuat (" + worldMap.getStageName() + ").";
                         transitionTo(GameState.EXPLORATION);
                     } else {
@@ -820,9 +862,9 @@ public final class GameEngine {
             }
             case SAVE_GAME -> {
                 try {
-                    saveManager.save(player, worldMap, bayesianEstimator, difficultyController);
+                    saveManager.save(player, worldMap, bayesianEstimator, difficultyController, codex);
                     soundManager.playHeal();
-                    statusBanner = "Permainan berhasil disimpan.";
+                    statusBanner = "Permainan & Kodeks berhasil disimpan.";
                 } catch (IOException e) {
                     statusBanner = "Gagal menyimpan: " + e.getMessage();
                 }
@@ -860,6 +902,7 @@ public final class GameEngine {
                 escaped.clear();
                 soundManager.playEncounter();
                 statusBanner = "Masuk " + worldMap.getStageName() + "! [" + directorPlan.mode().getDisplayName() + "]";
+                announceAchievements(codex.recordStageReached(worldMap.getCurrentStage()));
                 return;
             }
             if (worldMap.isOnShrine()) {
@@ -934,6 +977,7 @@ public final class GameEngine {
                 found = Weapon.mythrilFang();
             }
             player.getInventory().addItem(found, 1);
+            codex.recordWeapon(found);
             gear = "Dapat " + found.getName() + " (pasang di Tas [I])! ";
         }
         if (giveArmor) {
@@ -1096,6 +1140,9 @@ public final class GameEngine {
             wasEnemyDefending,
             player.getHpRatio()
         );
+        if (combatEngine.isLastTurnSuperEffective()) {
+            announceAchievements(codex.recordSuperEffectiveHit());
+        }
         if (result.getEnemyIntent() != null) {
             String reason = combatEngine.getLastEnemyDecisionReason();
             telemetry.recordAiDecision(activeEnemy.getName(), result.getEnemyIntent(), reason);
@@ -1132,14 +1179,17 @@ public final class GameEngine {
             }
 
             if (victory) {
+                List<Achievement> unlocked = codex.recordEnemyDefeated(
+                    activeEnemy, difficultyController.getCurrentProfile().getTier());
                 String bossLootMsg = handleBossVictoryDrops();
                 soundManager.playVictory();
                 if ("minotaur".equals(activeEnemy.getArchetypeId())) {
                     labyrinthConquered = true;
-                    statusBanner = "LEGENDARY VICTORY! Portal ke stage berikutnya terbuka!" + bossLootMsg;
+                    statusBanner = "KEMENANGAN LEGENDARIS! Portal ke stage berikutnya terbuka!" + bossLootMsg;
                 } else {
-                    statusBanner = "Victory over " + activeEnemy.getName() + "!" + bossLootMsg;
+                    statusBanner = "Menang melawan " + activeEnemy.getName() + "!" + bossLootMsg;
                 }
+                announceAchievements(unlocked);
                 transitionTo(GameState.VICTORY);
             } else if (fled) {
                 statusBanner = "Escaped safely back to exploration.";
@@ -1177,38 +1227,43 @@ public final class GameEngine {
             player.getInventory().addItem(player.getEquippedWeapon(), 1);
             player.equipWeapon(reward);
             player.learnAbility(skill);
+            codex.recordWeapon(reward);
             epic = " LEGENDARIS: " + reward.getName() + " + jurus " + skill.getName() + "!";
         }
         return epic + switch (activeEnemy.getArchetypeId()) {
             case "cerberus" -> {
                 player.getInventory().addItem(Weapon.steelBlade(), 1);
+                codex.recordWeapon(Weapon.steelBlade());
                 player.getInventory().addItem(Potion.greaterHealthPotion(), 1);
-                yield " Loot: Steel Blade & Greater HP Potion!";
+                yield " Jarahan: Steel Blade & Greater HP Potion!";
             }
             case "medusa" -> {
                 upgradeArmor(Armor.knightPlate());
                 player.getInventory().addItem(Potion.elixirOfClarity(), 1);
-                yield " Loot: Knight Plate & Elixir of Clarity!";
+                yield " Jarahan: Knight Plate & Elixir of Clarity!";
             }
             case "hydra" -> {
                 player.getInventory().addItem(Weapon.runicGreatsword(), 1);
+                codex.recordWeapon(Weapon.runicGreatsword());
                 player.getInventory().addItem(Potion.greaterHealthPotion(), 1);
-                yield " Loot: Runic Greatsword & Greater HP Potion!";
+                yield " Jarahan: Runic Greatsword & Greater HP Potion!";
             }
             case "chimera" -> {
                 upgradeArmor(Armor.obsidianMail());
                 player.getInventory().addItem(Potion.elixirOfClarity(), 1);
-                yield " Loot: Obsidian Mail & Elixir of Clarity!";
+                yield " Jarahan: Obsidian Mail & Elixir of Clarity!";
             }
             case "cyclops" -> {
                 player.getInventory().addItem(Weapon.aegisSpear(), 1);
+                codex.recordWeapon(Weapon.aegisSpear());
                 player.getInventory().addItem(Potion.heroicDraught(), 1);
-                yield " Loot: Aegis Spear & Heroic Draught!";
+                yield " Jarahan: Aegis Spear & Heroic Draught!";
             }
             case "minotaur" -> {
                 player.getInventory().addItem(Weapon.mythrilFang(), 1);
+                codex.recordWeapon(Weapon.mythrilFang());
                 upgradeArmor(Armor.minotaurAegis());
-                yield " Loot: Mythril Fang & Minotaur Aegis!";
+                yield " Jarahan: Mythril Fang & Minotaur Aegis!";
             }
             default -> "";
         };
@@ -1382,6 +1437,168 @@ public final class GameEngine {
         if (telemetryDashboardOpen) {
             buttons.clear();
             renderTelemetryDashboard(buffer);
+        } else if (codexOpen) {
+            buttons.clear();
+            renderCodex(buffer);
+        }
+    }
+
+    private void handleCodexInput(InputAction action) {
+        dirty = true;
+        if (action == InputAction.CANCEL || action == InputAction.OPEN_CODEX) {
+            codexOpen = false;
+            soundManager.playMenuSelect();
+            return;
+        }
+        switch (action) {
+            case OPTION_1 -> { codexTab = 0; codexPage = 0; soundManager.playMenuSelect(); }
+            case OPTION_2 -> { codexTab = 1; codexPage = 0; soundManager.playMenuSelect(); }
+            case OPTION_3 -> { codexTab = 2; codexPage = 0; soundManager.playMenuSelect(); }
+            case OPTION_4 -> { codexTab = 3; codexPage = 0; soundManager.playMenuSelect(); }
+            case LEFT -> { codexTab = (codexTab + 3) % 4; codexPage = 0; soundManager.playMenuSelect(); }
+            case RIGHT -> { codexTab = (codexTab + 1) % 4; codexPage = 0; soundManager.playMenuSelect(); }
+            case UP -> { codexPage = Math.max(0, codexPage - 1); }
+            case DOWN -> { codexPage++; }
+            default -> { }
+        }
+    }
+
+    /**
+     * Layar Bestiari & Kodeks Koleksi (Senjata, Pet 6/6, Bos Mitologi, Pencapaian) dalam Bahasa Indonesia.
+     */
+    private void renderCodex(ScreenBuffer buffer) {
+        int w = buffer.getWidth();
+        int h = buffer.getHeight();
+        buffer.fillRect(0, 0, w, h, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(0, 0, w, h,
+            "BESTIARI & KODEKS KOLEKSI  |  Kelengkapan: " + codex.getOverallCompletionPercent() + "%",
+            ColorPalette.HIGHLIGHT, renderMode);
+        button(buffer, Math.max(2, w - 20), 1, 18, 1, "TUTUP [C/Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+
+        String[] tabLabels = {
+            "[1] SENJATA (" + codex.getDiscoveredWeapons().size() + "/" + Codex.weaponCatalog().size() + ")",
+            "[2] PET (" + codex.getHatchedPets().size() + "/" + Pet.values().length + ")",
+            "[3] BOS (" + codex.getBossDefeats().size() + "/" + Codex.bossCatalog().size() + ")",
+            "[4] PENCAPAIAN (" + codex.getUnlockedAchievements().size() + "/" + Achievement.values().length + ")"
+        };
+        InputAction[] tabActions = {InputAction.OPTION_1, InputAction.OPTION_2, InputAction.OPTION_3, InputAction.OPTION_4};
+        int tabW = Math.max(16, Math.min(30, (w - 10) / 4));
+        for (int i = 0; i < 4; i++) {
+            button(buffer, 3 + i * (tabW + 1), 2, tabW, 1, tabLabels[i],
+                codexTab == i ? ColorPalette.HIGHLIGHT : ColorPalette.STONE_DARK, tabActions[i]);
+        }
+
+        int bodyY = 4;
+        int bodyH = Math.max(8, h - 7);
+        buffer.drawStyledBox(2, bodyY, w - 4, bodyH, "DAFTAR KOLEKSI (Kiri/Kanan: Tab | Atas/Bawah: Halaman)", ColorPalette.BORDER, renderMode);
+
+        switch (codexTab) {
+            case 0 -> renderCodexWeapons(buffer, 4, bodyY + 1, w - 8, bodyH - 2);
+            case 1 -> renderCodexPets(buffer, 4, bodyY + 1, w - 8, bodyH - 2);
+            case 2 -> renderCodexBosses(buffer, 4, bodyY + 1, w - 8, bodyH - 2);
+            default -> renderCodexAchievements(buffer, 4, bodyY + 1, w - 8, bodyH - 2);
+        }
+
+        buffer.drawText(3, h - 2, clip(String.format(
+            "Statistik: Kill %d | Parry %d | Kelemahan Elemen %d | Bos Fase 2 %d | Stage Maks %d",
+            codex.getTotalKills(), codex.getTotalParries(), codex.getSuperEffectiveHits(),
+            codex.getPhaseTwoBossKills(), codex.getMaxStageReached() + 1), w - 6),
+            ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+    }
+
+    private void renderCodexWeapons(ScreenBuffer buffer, int x, int y, int w, int rows) {
+        List<Weapon> all = Codex.weaponCatalog();
+        boolean twoCols = w >= 96;
+        int perCol = Math.max(1, rows - 1);
+        int perPage = twoCols ? perCol * 2 : perCol;
+        int pages = Math.max(1, (all.size() + perPage - 1) / perPage);
+        codexPage = Math.min(codexPage, pages - 1);
+        int start = codexPage * perPage;
+
+        for (int i = 0; i < perPage && start + i < all.size(); i++) {
+            Weapon wpn = all.get(start + i);
+            boolean found = codex.getDiscoveredWeapons().contains(wpn.getId());
+            int col = twoCols ? (i / perCol) : 0;
+            int row = i % perCol;
+            int drawX = x + col * (w / 2);
+            int maxW = twoCols ? (w / 2 - 2) : w;
+            Element el = Element.of(null, wpn.getId());
+            String line = found
+                ? String.format("[OK] %-18s ATK+%2d  CRIT %2d%%  [%s]",
+                    wpn.getName(), wpn.getAttackBonus(), Math.round(wpn.getCritBonus() * 100), el.label)
+                : String.format("[??] %-18s (Belum ditemukan)", "???");
+            buffer.drawText(drawX, y + row, clip(line, maxW),
+                found ? ColorPalette.SUCCESS : ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        }
+        buffer.drawText(x, y + rows - 1, String.format("Halaman %d/%d  (Atas/Bawah untuk ganti halaman)", codexPage + 1, pages),
+            ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+    }
+
+    private void renderCodexPets(ScreenBuffer buffer, int x, int y, int w, int rows) {
+        boolean wideCards = renderMode != RenderMode.PLAIN_ASCII && w >= 120 && rows >= 22;
+        if (wideCards) {
+            int cw = 42;
+            for (Pet pet : Pet.values()) {
+                int i = pet.ordinal();
+                int cx = x + (i % 3) * (cw + 2);
+                int cy = y + (i / 3) * 14;
+                boolean hatched = codex.getHatchedPets().contains(pet);
+                buffer.drawStyledBox(cx, cy, cw, 13,
+                    hatched ? pet.getTitle() + " [MENETAS]" : "??? [BELUM]",
+                    hatched ? ColorPalette.SUCCESS : ColorPalette.STONE_DARK, renderMode);
+                petImage(buffer, pet, cx + (cw - 22) / 2, cy + 1, hatched ? 0.0 : 0.65);
+                buffer.drawText(cx + 2, cy + 10, clip(hatched
+                    ? String.format("%s | ATK %d | HP+%d | MP+%d", pet.getRarity(), pet.getDamage(), pet.getHeal(), pet.getMana())
+                    : "Tetaskan Telur Misteri di Toko Pet [P]", cw - 4),
+                    hatched ? ColorPalette.HIGHLIGHT : ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            }
+            return;
+        }
+        int row = y;
+        for (Pet pet : Pet.values()) {
+            if (row >= y + rows) break;
+            boolean hatched = codex.getHatchedPets().contains(pet);
+            String line = hatched
+                ? String.format("[MENETAS] %-18s %-10s  ATK %2d  HP+%d  MP+%d",
+                    pet.getTitle(), pet.getRarity(), pet.getDamage(), pet.getHeal(), pet.getMana())
+                : String.format("[BELUM]   %-18s %-10s  (Tetaskan di Toko Pet)", "???", pet.getRarity());
+            buffer.drawText(x, row++, clip(line, w),
+                hatched ? ColorPalette.SUCCESS : ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        }
+    }
+
+    private void renderCodexBosses(ScreenBuffer buffer, int x, int y, int w, int rows) {
+        int row = y;
+        for (Codex.BossEntry boss : Codex.bossCatalog()) {
+            if (row + 1 >= y + rows) break;
+            int kills = codex.getBossDefeatCount(boss.id());
+            boolean defeated = kills > 0;
+            String header = defeated
+                ? String.format("[DIKALAHKAN %dx] %s - %s (%s)", kills, boss.name(), boss.title(), boss.biome())
+                : String.format("[TERKUNCI]      %s (%s)", boss.name(), boss.biome());
+            buffer.drawText(x, row++, clip(header, w),
+                defeated ? ColorPalette.HIGHLIGHT : ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            buffer.drawText(x + 4, row++, clip(defeated ? boss.note() : "Kalahkan bos ini untuk membuka catatan taktik.", w - 4),
+                defeated ? ColorPalette.FG_DEFAULT : ColorPalette.STONE_DARK, ColorPalette.BG_DEFAULT);
+            if (rows >= 20 && row < y + rows) {
+                row++;
+            }
+        }
+    }
+
+    private void renderCodexAchievements(ScreenBuffer buffer, int x, int y, int w, int rows) {
+        Achievement[] all = Achievement.values();
+        int row = y;
+        for (Achievement ach : all) {
+            if (row >= y + rows) break;
+            boolean unlocked = codex.getUnlockedAchievements().contains(ach);
+            String line = String.format("%s %-20s - %s",
+                unlocked ? "[TERBUKA] " : "[TERKUNCI]", ach.getTitle(), ach.getDescription());
+            buffer.drawText(x, row++, clip(line, w),
+                unlocked ? ColorPalette.HIGHLIGHT : ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            if (rows >= 22 && row < y + rows) {
+                row++;
+            }
         }
     }
 
@@ -1732,7 +1949,7 @@ public final class GameEngine {
             renderAnalyticsPanel(buffer, Math.min(48, Math.max(26, w - 30)), 4);
         }
 
-        buffer.drawText(3, h - 3, "[WASD] Gerak  [P] Toko  [I] Tas  [T] Analitik  [V] Simpan  [M] Mode  [F] Sulit  [N] Suara  [Q] Keluar",
+        buffer.drawText(3, h - 3, "[WASD] Gerak  [P] Toko  [I] Tas  [C] Kodeks  [T] Analitik  [V] Simpan  [M] Mode  [F] Sulit  [N] Suara  [Q] Keluar",
             ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
         buffer.drawText(3, h - 2, statusBanner, ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
     }
@@ -2094,13 +2311,13 @@ public final class GameEngine {
         int bh = h >= 42 ? 3 : 1;
         int menuH = 4 * bh + 2;
         buffer.drawStyledBox(panelX, 2, panelW, menuH, "MENU", ColorPalette.HIGHLIGHT, renderMode);
-        String[] labels = {"TAS [I]", "TOKO [P]", "ANALITIK [T]", "SIMPAN [V]", "SUARA [N]",
-            "SULIT [F]", "TAMPILAN [M]", "KELUAR [Q]"};
-        InputAction[] actions = {InputAction.OPEN_INVENTORY, InputAction.OPEN_SHOP, InputAction.OPEN_TELEMETRY,
-            InputAction.SAVE_GAME, InputAction.TOGGLE_SOUND, InputAction.TOGGLE_DIFFICULTY_MODE,
-            InputAction.TOGGLE_RENDER_MODE, InputAction.QUIT};
-        TextColor[] colors = {ColorPalette.HIGHLIGHT, ColorPalette.SUCCESS, ColorPalette.ARCANE, ColorPalette.BORDER,
-            ColorPalette.BORDER, ColorPalette.FG_DEFAULT, ColorPalette.FG_DEFAULT, ColorPalette.DANGER};
+        String[] labels = {"TAS [I]", "TOKO [P]", "KODEKS [C]", "ANALITIK [T]", "SIMPAN [V]",
+            "SUARA [N]", "SULIT [F]", "KELUAR [Q]"};
+        InputAction[] actions = {InputAction.OPEN_INVENTORY, InputAction.OPEN_SHOP, InputAction.OPEN_CODEX,
+            InputAction.OPEN_TELEMETRY, InputAction.SAVE_GAME, InputAction.TOGGLE_SOUND,
+            InputAction.TOGGLE_DIFFICULTY_MODE, InputAction.QUIT};
+        TextColor[] colors = {ColorPalette.HIGHLIGHT, ColorPalette.SUCCESS, ColorPalette.HIGHLIGHT, ColorPalette.ARCANE,
+            ColorPalette.BORDER, ColorPalette.BORDER, ColorPalette.FG_DEFAULT, ColorPalette.DANGER};
         for (int i = 0; i < labels.length; i++) {
             button(buffer, panelX + 2 + (i % 2) * 17, 3 + (i / 2) * bh, 15, bh, labels[i], colors[i], actions[i]);
         }

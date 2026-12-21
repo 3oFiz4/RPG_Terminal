@@ -39,6 +39,16 @@ public final class SaveManager {
         BayesianEstimator estimator,
         DifficultyController difficultyController
     ) throws IOException {
+        save(player, map, estimator, difficultyController, null);
+    }
+
+    public void save(
+        Player player,
+        WorldMap map,
+        BayesianEstimator estimator,
+        DifficultyController difficultyController,
+        Codex codex
+    ) throws IOException {
         Path parent = savePath.getParent();
         if (parent != null) {
             Files.createDirectories(parent);
@@ -75,6 +85,9 @@ public final class SaveManager {
 
         props.setProperty("difficulty.mode", difficultyController.getMode().name());
         props.setProperty("difficulty.scalar", String.valueOf(difficultyController.getCurrentScalar()));
+        if (codex != null) {
+            codex.exportProperties(props);
+        }
 
         try (OutputStream out = Files.newOutputStream(savePath)) {
             props.store(out, "Adaptive Terminal RPG Save State");
@@ -86,6 +99,16 @@ public final class SaveManager {
         WorldMap map,
         BayesianEstimator estimator,
         DifficultyController difficultyController
+    ) throws IOException {
+        return load(player, map, estimator, difficultyController, null);
+    }
+
+    public boolean load(
+        Player player,
+        WorldMap map,
+        BayesianEstimator estimator,
+        DifficultyController difficultyController,
+        Codex codex
     ) throws IOException {
         if (!saveExists()) {
             return false;
@@ -153,6 +176,9 @@ public final class SaveManager {
             difficultyController.setMode(GameConfig.DifficultyMode.ADAPTIVE);
         }
         difficultyController.restoreScalar(parseDouble(props, "difficulty.scalar", 1.0));
+        if (codex != null) {
+            codex.importProperties(props);
+        }
         return true;
     }
 

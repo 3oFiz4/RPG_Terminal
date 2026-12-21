@@ -159,6 +159,23 @@ public final class Weapon extends Item {
             frostHammer(), poisonScythe()));
     }
 
+    /** Seluruh katalog senjata di dalam game (awal, peti, dan jarahan bos) untuk Kodeks Koleksi. */
+    public static java.util.List<Weapon> allCatalogWeapons() {
+        java.util.List<Weapon> all = new java.util.ArrayList<>();
+        all.add(basicSword());
+        all.addAll(chestPool());
+        all.add(mythrilFang());
+        all.add(dragonBlade());
+        all.add(frostSpear());
+        all.add(godSword());
+        all.add(venomFang());
+        all.add(shadowScythe());
+        all.add(crystalLance());
+        all.add(stormBlade());
+        all.add(voidEdge());
+        return java.util.Collections.unmodifiableList(all);
+    }
+
     public static Optional<Weapon> byId(String id) {
         if (id == null) return Optional.empty();
         return switch (id) {
