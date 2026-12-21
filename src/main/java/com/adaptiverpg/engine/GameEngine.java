@@ -243,6 +243,7 @@ public final class GameEngine {
     private final DifficultyController difficultyController;
     private final SaveManager saveManager;
     private final SoundManager soundManager;
+    private final AdaptiveWorldDirector worldDirector;
     private final Random random;
     private final CombatVisualState combatVisual = new CombatVisualState();
 
@@ -250,6 +251,8 @@ public final class GameEngine {
     private RenderMode renderMode;
     private Player player;
     private WorldMap worldMap;
+    private AdaptiveWorldDirector.DirectorPlan directorPlan = AdaptiveWorldDirector.DirectorPlan.balanced();
+    private int recentDefeats = 0;
     private Enemy activeEnemy;
     private EncounterTelemetry activeEncounterTelemetry;
     private EnemyIntent previousEnemyIntent;
@@ -276,8 +279,24 @@ public final class GameEngine {
         this.difficultyController = new DifficultyController(config);
         this.saveManager = new SaveManager(config.getSaveFilePath());
         this.soundManager = new SoundManager(config.isSoundEnabled());
+        this.worldDirector = new AdaptiveWorldDirector();
         this.player = new Player("Hero");
         this.worldMap = new WorldMap();
+        refreshWorldDirector();
+    }
+
+    public AdaptiveWorldDirector.DirectorPlan getDirectorPlan() {
+        return directorPlan;
+    }
+
+    private void refreshWorldDirector() {
+        this.directorPlan = worldDirector.evaluate(
+            difficultyController.getCurrentProfile(),
+            bayesianEstimator.getCurrentModel(),
+            player.getHpRatio(),
+            recentDefeats
+        );
+        worldMap.setDirectorPlan(this.directorPlan);
     }
 
     public boolean isRunning() { return running; }
@@ -810,9 +829,11 @@ public final class GameEngine {
         if (worldMap.movePlayer(dx, dy)) {
             dirty = true;
             if (worldMap.tryUsePortal()) {
+                refreshWorldDirector();
+                worldMap.prepareStageWithDirector(worldMap.getCurrentStage(), directorPlan);
                 escaped.clear();
                 soundManager.playEncounter();
-                statusBanner = "Masuk " + worldMap.getStageName() + "!";
+                statusBanner = "Masuk " + worldMap.getStageName() + "! [" + directorPlan.mode().getDisplayName() + "]";
                 return;
             }
             if (worldMap.isOnShrine()) {
@@ -837,17 +858,18 @@ public final class GameEngine {
     }
 
     private void grantChestLoot() {
+        refreshWorldDirector();
         DifficultyProfile profile = difficultyController.getCurrentProfile();
         DifficultyTier tier = profile.getTier();
         double scale = profile.scalarLevel();
 
         int baseGold = 30 + random.nextInt(25);
-        int bonusGold = (int) Math.round(baseGold * scale) + (worldMap.getCurrentStage() * 20);
+        int bonusGold = (int) Math.round(baseGold * scale * directorPlan.lootGoldMultiplier()) + (worldMap.getCurrentStage() * 20);
         int bonusXp = (int) Math.round((20 + worldMap.getCurrentStage() * 15) * scale);
         player.grantRewards(bonusXp, bonusGold);
 
         StringBuilder rewardDesc = new StringBuilder();
-        rewardDesc.append("Chest [").append(tier.getDisplayName()).append("]! +")
+        rewardDesc.append("Peti [").append(tier.getDisplayName()).append("]! +")
             .append(bonusGold).append(" Gold, +").append(bonusXp).append(" XP");
 
         Potion primaryPotion = switch (tier) {
@@ -856,8 +878,11 @@ public final class GameEngine {
             case ADVANCED, EXTREME -> random.nextBoolean() ? Potion.elixirOfClarity() : Potion.heroicDraught();
             case DEMONIC, APOLLYON -> Potion.heroicDraught();
         };
-        player.getInventory().addItem(primaryPotion, 1);
+        player.getInventory().addItem(primaryPotion, 1 + directorPlan.bonusRecoveryPotions());
         rewardDesc.append(", +").append(primaryPotion.getName());
+        if (directorPlan.bonusRecoveryPotions() > 0) {
+            rewardDesc.append(" x").append(1 + directorPlan.bonusRecoveryPotions()).append(" (Bantuan)");
+        }
         player.getInventory().addItem(Potion.magicPower(), 1);
         rewardDesc.append(", +Magic Power");
 
@@ -891,7 +916,8 @@ public final class GameEngine {
         }
         rewardDesc.insert(0, gear);
 
-        if (tier.ordinal() >= DifficultyTier.ADVANCED.ordinal()) {
+        if (tier.ordinal() >= DifficultyTier.ADVANCED.ordinal()
+            && directorPlan.mode() != AdaptiveWorldDirector.DirectiveMode.UJIAN_APOLLYON) {
             player.heal(20);
             player.restoreMp(15);
             rewardDesc.append(" (+20 HP/+15 MP)");
@@ -1056,6 +1082,8 @@ public final class GameEngine {
             if (!fled) {
                 bayesianEstimator.updateFromEncounter(activeEncounterTelemetry);
                 difficultyController.update(bayesianEstimator.getCurrentModel(), victory, player.getHpRatio());
+                recentDefeats = victory ? 0 : recentDefeats + 1;
+                refreshWorldDirector();
             }
 
             if (engagedMonster != null) {
@@ -1916,8 +1944,9 @@ public final class GameEngine {
         }
 
         if (pendingMonster == null) {
-            buffer.drawStyledBox(1, h - 6, panelX - 2, 5, "INFO", ColorPalette.BORDER, renderMode);
+            buffer.drawStyledBox(1, h - 6, panelX - 2, 5, "INFO  |  Direktur: " + directorPlan.mode().getDisplayName(), ColorPalette.BORDER, renderMode);
             buffer.drawText(4, h - 4, clip(statusBanner, panelX - 8), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            buffer.drawText(4, h - 3, clip(directorPlan.summary(), panelX - 8), ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
         }
     }
 

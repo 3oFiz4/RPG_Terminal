@@ -98,10 +98,15 @@ public final class DifficultyController {
         double maxScale = config.getMaxDifficultyScale();
         double targetScalar;
         if (maxScale > 1.50) {
+            // Kurva non-linear progresif: tingkat tinggi (Extreme..Apollyon) butuh penguasaan konsisten
             double midScale = Math.min(maxScale, Math.max(minScale, 1.05));
-            targetScalar = expectedSkill <= 0.5
-                ? minScale + (expectedSkill / 0.5) * (midScale - minScale)
-                : midScale + ((expectedSkill - 0.5) / 0.5) * (maxScale - midScale);
+            if (expectedSkill <= 0.5) {
+                targetScalar = minScale + (expectedSkill / 0.5) * (midScale - minScale);
+            } else {
+                double upperNorm = (expectedSkill - 0.5) / 0.5; // [0..1]
+                double curved = Math.pow(upperNorm, 1.55);
+                targetScalar = midScale + curved * (maxScale - midScale);
+            }
         } else {
             targetScalar = minScale + expectedSkill * (maxScale - minScale);
         }
@@ -119,19 +124,24 @@ public final class DifficultyController {
             return getCurrentProfile();
         }
 
-        // Confidence-aware damping: low confidence scales down the adjustment step
+        // Redaman berbasis keyakinan & pemanasan awal agar 1-3 pertarungan cepat tidak langsung melonjak
         double confidenceWeight = 0.25 + (0.75 * skillModel.getConfidence());
-        double dampedStep = delta * confidenceWeight;
+        double warmupFactor = delta > 0
+            ? Math.min(1.0, 0.35 + (0.14 * skillModel.getObservationUpdates()))
+            : 1.0;
+        double dampedStep = delta * confidenceWeight * warmupFactor;
 
         // Enforce gradual maximum step per encounter
         double maxStep = config.getMaxStepPerEncounter();
         double boundedStep = Math.max(-maxStep, Math.min(maxStep, dampedStep));
 
-        // Gentle mercy / anti-pressure guard: never escalate after a defeat or narrow scrape
+        // Penjaga anti-tekanan: kekalahan menurunkan kesulitan; kemenangan tipis menahan lonjakan
         if (!lastVictory) {
-            boundedStep = Math.min(-0.06, boundedStep);
-        } else if (lastRemainingHpRatio < 0.30 && boundedStep > 0.03) {
-            boundedStep = 0.03;
+            boundedStep = Math.min(-0.07, boundedStep);
+        } else if (lastRemainingHpRatio < 0.30 && boundedStep > 0.02) {
+            boundedStep = 0.02;
+        } else if (lastRemainingHpRatio < 0.50 && boundedStep > 0.0) {
+            boundedStep *= 0.55;
         }
 
         this.currentScalar = clamp(this.currentScalar + boundedStep);

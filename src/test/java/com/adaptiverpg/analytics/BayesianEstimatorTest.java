@@ -159,4 +159,30 @@ class BayesianEstimatorTest {
         assertTrue(estimator.updateFromEncounter(struggling));
         assertEquals(SkillLevel.BEGINNER, estimator.getCurrentModel().getMostLikelySkill());
     }
+
+    @Test
+    void fastButAveragePlayerDoesNotSpikeDifficultyPrematurely() {
+        EncounterTelemetry fastAverage = new EncounterTelemetry("goblin");
+        for (int i = 0; i < 4; i++) {
+            fastAverage.recordActionableReactionMs(950L); // Bermain cepat (< 1 detik)
+            fastAverage.recordTurn(CombatActionType.ATTACK, 14, 10, false, false, false, false, false, false, false, false, false);
+            fastAverage.recordDecisionContext(CombatActionType.ATTACK, false, false, 0.70);
+            fastAverage.recordSliderOutcome(1, 2); // Akurasi biasa saja (50%)
+        }
+        fastAverage.finish(true, false, 0.55, 0.70);
+
+        FeatureExtractor extractor = new FeatureExtractor();
+        Map<FeatureExtractor.Feature, Optional<FeatureExtractor.Level>> features = extractor.extract(fastAverage);
+        assertNotEquals(Optional.of(FeatureExtractor.Level.HIGH), features.get(FeatureExtractor.Feature.DECISION_PACE),
+            "Klik cepat dengan performa rata-rata tidak boleh dianggap tempo mahir (HIGH).");
+
+        BayesianEstimator estimator = new BayesianEstimator(GameConfig.defaults());
+        DifficultyController controller = new DifficultyController(GameConfig.defaults());
+        for (int i = 0; i < 2; i++) {
+            estimator.updateFromEncounter(fastAverage);
+            controller.update(estimator.getCurrentModel(), true, 0.55);
+        }
+        assertTrue(controller.getCurrentScalar() < 1.35,
+            "2 pertarungan cepat biasa tidak boleh langsung melonjak ke tingkat Pro/Extreme/Apollyon.");
+    }
 }

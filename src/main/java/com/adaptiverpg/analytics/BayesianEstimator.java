@@ -25,10 +25,13 @@ public final class BayesianEstimator {
 
     private static final int MIN_VALID_FEATURES_TO_UPDATE = 3;
     private static final double MIN_POSTERIOR_FLOOR = 1e-6;
+    /** Faktor peluruhan ringan agar posterior tetap lentur jika performa pemain berubah. */
+    private static final double RECENCY_RETENTION = 0.92;
 
     private final double smoothingAlpha;
     private final FeatureExtractor featureExtractor;
     private final Map<FeatureExtractor.Feature, Map<SkillLevel, Map<FeatureExtractor.Level, Double>>> likelihoodCounts;
+    private final double[] initialLogPrior;
     private final double[] logPosterior;
     private int updateCount;
 
@@ -58,12 +61,14 @@ public final class BayesianEstimator {
         this.smoothingAlpha = smoothingAlpha;
         this.featureExtractor = new FeatureExtractor();
         this.likelihoodCounts = Objects.requireNonNull(likelihoodCounts);
+        this.initialLogPrior = new double[SkillLevel.values().length];
         this.logPosterior = new double[SkillLevel.values().length];
 
         double sum = priorBeginner + priorIntermediate + priorAdvanced;
-        this.logPosterior[SkillLevel.BEGINNER.ordinal()] = Math.log(priorBeginner / sum);
-        this.logPosterior[SkillLevel.INTERMEDIATE.ordinal()] = Math.log(priorIntermediate / sum);
-        this.logPosterior[SkillLevel.ADVANCED.ordinal()] = Math.log(priorAdvanced / sum);
+        this.initialLogPrior[SkillLevel.BEGINNER.ordinal()] = Math.log(priorBeginner / sum);
+        this.initialLogPrior[SkillLevel.INTERMEDIATE.ordinal()] = Math.log(priorIntermediate / sum);
+        this.initialLogPrior[SkillLevel.ADVANCED.ordinal()] = Math.log(priorAdvanced / sum);
+        System.arraycopy(this.initialLogPrior, 0, this.logPosterior, 0, this.initialLogPrior.length);
         this.updateCount = 0;
     }
 
@@ -91,13 +96,16 @@ public final class BayesianEstimator {
 
         double[] nextLog = new double[SkillLevel.values().length];
         for (SkillLevel skill : SkillLevel.values()) {
-            double lp = logPosterior[skill.ordinal()];
+            // Peluruhan lembut menuju prior menjaga posterior tidak terkunci permanen
+            double lp = (RECENCY_RETENTION * logPosterior[skill.ordinal()])
+                + ((1.0 - RECENCY_RETENTION) * initialLogPrior[skill.ordinal()]);
             for (Map.Entry<FeatureExtractor.Feature, Optional<FeatureExtractor.Level>> entry : features.entrySet()) {
                 if (entry.getValue().isEmpty()) {
-                    continue; // Missing observation: skip cleanly
+                    continue; // Observasi kosong: lewati dengan bersih
                 }
                 double likelihood = smoothedLikelihood(entry.getKey(), skill, entry.getValue().get());
-                lp += Math.log(likelihood);
+                double weight = featureWeight(entry.getKey());
+                lp += weight * Math.log(likelihood);
             }
             nextLog[skill.ordinal()] = lp;
         }
@@ -106,6 +114,21 @@ public final class BayesianEstimator {
         System.arraycopy(nextLog, 0, this.logPosterior, 0, nextLog.length);
         this.updateCount++;
         return true;
+    }
+
+    /**
+     * Bobot tempering per fitur agar korelasi antar fitur tidak membuat posterior melonjak terlalu cepat.
+     * Tempo & konsistensi keputusan hanya berfungsi sebagai penyeimbang ringan, bukan penentu utama.
+     */
+    private static double featureWeight(FeatureExtractor.Feature feature) {
+        return switch (feature) {
+            case SLIDER_PRECISION -> 0.72;
+            case DAMAGE_EFFICIENCY, TACTICAL_ADAPTATION, DECISION_QUALITY -> 0.65;
+            case SURVIVAL_OUTCOME -> 0.60;
+            case RESOURCE_EFFICIENCY -> 0.52;
+            case DECISION_CONSISTENCY -> 0.24;
+            case DECISION_PACE -> 0.20;
+        };
     }
 
     public double smoothedLikelihood(
@@ -202,11 +225,11 @@ public final class BayesianEstimator {
             counts(2.5, 4.5, 3.0),
             counts(2.0, 3.5, 4.5)
         ));
-        // Decision pace: fast decisive combat execution accelerates adaptation for expert players
+        // Tempo keputusan: bobot halus agar bermain agak cepat tidak langsung melambungkan kesulitan
         table.put(FeatureExtractor.Feature.DECISION_PACE, skillTable(
-            counts(5.5, 3.0, 1.5),
-            counts(2.5, 5.0, 2.5),
-            counts(0.8, 2.2, 7.0)
+            counts(3.8, 3.8, 2.4),
+            counts(2.8, 4.4, 2.8),
+            counts(2.0, 3.8, 4.2)
         ));
         // Slider precision: frequent slider misses smoothly ease difficulty without pressuring the player
         table.put(FeatureExtractor.Feature.SLIDER_PRECISION, skillTable(

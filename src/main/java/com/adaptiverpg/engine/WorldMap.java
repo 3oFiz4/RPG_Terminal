@@ -89,6 +89,7 @@ public final class WorldMap {
     private int currentStage;
     private int playerX;
     private int playerY;
+    private AdaptiveWorldDirector.DirectorPlan directorPlan = AdaptiveWorldDirector.DirectorPlan.balanced();
 
     public WorldMap() {
         this.height = STAGE_0_DESERT.length;
@@ -98,8 +99,95 @@ public final class WorldMap {
         this.playerY = 4;
     }
 
+    public AdaptiveWorldDirector.DirectorPlan getDirectorPlan() {
+        return directorPlan;
+    }
+
+    /**
+     * Memperbarui rencana Direktur Dunia untuk pembangkitan stage baru dan penyesuaian halus.
+     */
+    public void setDirectorPlan(AdaptiveWorldDirector.DirectorPlan plan) {
+        this.directorPlan = plan != null ? plan : AdaptiveWorldDirector.DirectorPlan.balanced();
+    }
+
+    /**
+     * Membangkitkan ulang stage prosedural yang belum dibersihkan sesuai rencana Direktur Dunia saat ini.
+     */
+    public void prepareStageWithDirector(int stageIndex, AdaptiveWorldDirector.DirectorPlan plan) {
+        setDirectorPlan(plan);
+        if (stageIndex >= LAYOUTS.length) {
+            stages.put(stageIndex, parse(generate(stageIndex, this.directorPlan)));
+        } else if (stageIndex > 0) {
+            Tile[][] grid = parse(LAYOUTS[stageIndex]);
+            applyDirectorAdjustments(grid, stageIndex, this.directorPlan);
+            stages.put(stageIndex, grid);
+        }
+    }
+
+    public int countTiles(Tile target) {
+        Tile[][] grid = stage(currentStage);
+        int count = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                if (grid[y][x] == target) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
     private Tile[][] stage(int index) {
-        return stages.computeIfAbsent(index, i -> parse(i < LAYOUTS.length ? LAYOUTS[i] : generate(i)));
+        return stages.computeIfAbsent(index, i -> {
+            if (i < LAYOUTS.length) {
+                Tile[][] grid = parse(LAYOUTS[i]);
+                if (i > 0) {
+                    applyDirectorAdjustments(grid, i, directorPlan);
+                }
+                return grid;
+            }
+            return parse(generate(i, directorPlan));
+        });
+    }
+
+    private void applyDirectorAdjustments(Tile[][] grid, int stageIndex, AdaptiveWorldDirector.DirectorPlan plan) {
+        Random rng = new Random(7331L * stageIndex + plan.mode().ordinal() * 17L);
+        if (plan.mode() == AdaptiveWorldDirector.DirectiveMode.BANTUAN_PEMULA) {
+            placeTile(grid, rng, Tile.SHRINE, 1);
+            placeTile(grid, rng, Tile.TREASURE, 1);
+        } else if (plan.eliteAmbushRooms()) {
+            // Tambah pengawal penyergapan elit di dekat koridor bos
+            int added = 0;
+            for (int y = 3; y <= 7 && added < 2; y++) {
+                if (grid[y][width - 6] == Tile.FLOOR) {
+                    grid[y][width - 6] = Tile.ENEMY_CAMP;
+                    added++;
+                }
+            }
+            if (plan.mode() == AdaptiveWorldDirector.DirectiveMode.UJIAN_APOLLYON) {
+                // Ekonomi peti lebih ketat pada tingkat Apollyon
+                for (int y = 1; y < height - 1; y++) {
+                    for (int x = width - 2; x >= 4; x--) {
+                        if (grid[y][x] == Tile.TREASURE) {
+                            grid[y][x] = Tile.ENEMY_CAMP;
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void placeTile(Tile[][] grid, Random rng, Tile tile, int count) {
+        int tries = 0;
+        for (int placed = 0; placed < count && tries < 80; tries++) {
+            int x = 4 + rng.nextInt(width - 6);
+            int y = 1 + rng.nextInt(height - 2);
+            if (grid[y][x] == Tile.FLOOR) {
+                grid[y][x] = tile;
+                placed++;
+            }
+        }
     }
 
     private Tile[][] parse(String[] layout) {
@@ -112,9 +200,13 @@ public final class WorldMap {
         return tiles;
     }
 
-    /** Same stage number always gives the same map, so saves stay valid. */
-    private String[] generate(int index) {
-        Random random = new Random(9176L * index + 31);
+    /** Nomor stage + mode Direktur yang sama menghasilkan peta deterministik sehingga save tetap valid. */
+    private String[] generate(int index, AdaptiveWorldDirector.DirectorPlan plan) {
+        Random random = new Random(9176L * index + 31L + (plan.mode().ordinal() * 97L));
+        int shrines = Math.max(0, plan.shrineCount());
+        int chests = Math.max(1, plan.chestCount());
+        int camps = Math.min(12, Math.max(3, plan.baseEnemyCamps() + (index / 2)));
+
         while (true) {
             char[][] m = new char[height][width];
             for (int y = 0; y < height; y++) {
@@ -134,10 +226,16 @@ public final class WorldMap {
             m[5][0] = '<';
             m[5][width - 1] = '>';
             m[5][width - 4] = 'B';
-            place(m, random, '+', 1);
-            place(m, random, 'T', 3);
+            if (plan.eliteAmbushRooms()) {
+                // Ruang penyergapan elit: kepungan musuh di jalur menuju bos
+                if (m[4][width - 6] == '.') m[4][width - 6] = 'E';
+                if (m[6][width - 6] == '.') m[6][width - 6] = 'E';
+                camps = Math.max(2, camps - 2);
+            }
+            place(m, random, '+', shrines);
+            place(m, random, 'T', chests);
             place(m, random, ',', 14);
-            place(m, random, 'E', Math.min(10, 4 + index / 2));
+            place(m, random, 'E', camps);
             if (connected(m)) {
                 String[] rows = new String[height];
                 for (int y = 0; y < height; y++) rows[y] = new String(m[y]);

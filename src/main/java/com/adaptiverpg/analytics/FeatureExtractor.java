@@ -152,8 +152,9 @@ public final class FeatureExtractor {
     }
 
     /**
-     * Evaluates attack/decision tempo from mean reaction time in milliseconds.
-     * Fast, decisive combat execution (< 1.4s average) signals high mastery.
+     * Mengevaluasi tempo keputusan pemain secara cerdas: kecepatan tinggi HANYA dihitung
+     * sebagai sinyal mahir (HIGH) jika didukung efisiensi tempur & kualitas keputusan yang baik.
+     * Klik cepat tanpa strategi tidak akan menaikkan kesulitan secara prematur.
      */
     private Optional<Level> extractDecisionPace(EncounterTelemetry t) {
         List<Long> samples = t.getValidReactionTimesMs();
@@ -165,8 +166,19 @@ public final class FeatureExtractor {
             mean += v;
         }
         mean /= samples.size();
-        if (mean <= 1400.0) {
+
+        boolean sliderSolid = Double.isNaN(t.getSliderAccuracy()) || t.getSliderAccuracy() >= 0.60;
+        boolean decisionSolid = Double.isNaN(t.getSmartDecisionRate()) || t.getSmartDecisionRate() >= 0.60;
+        boolean backedByMastery = t.isVictory()
+            && t.getDamageEfficiency() >= 1.50
+            && sliderSolid
+            && decisionSolid;
+
+        if (mean <= 1150.0 && backedByMastery) {
             return Optional.of(Level.HIGH);
+        }
+        if (mean <= 1400.0 && !t.isVictory()) {
+            return Optional.of(Level.LOW);
         }
         if (mean <= 3200.0) {
             return Optional.of(Level.MEDIUM);
