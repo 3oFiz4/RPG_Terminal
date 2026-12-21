@@ -90,6 +90,7 @@ public final class InputHandler {
                 case 'i' -> InputAction.OPEN_INVENTORY;
                 case 't' -> InputAction.OPEN_TELEMETRY;
                 case 'c' -> InputAction.OPEN_CODEX;
+                case ',' -> InputAction.OPEN_ADMIN;
                 case 'm' -> InputAction.TOGGLE_RENDER_MODE;
                 case 'f' -> InputAction.TOGGLE_DIFFICULTY_MODE;
                 case 'n' -> InputAction.TOGGLE_SOUND;

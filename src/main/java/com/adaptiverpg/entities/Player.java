@@ -28,6 +28,7 @@ public final class Player extends Entity {
     private int level = 1;
     private int experience = 0;
     private int gold = 25;
+    private boolean godMode = false;
 
     public Player(String name) {
         super(name, 100, 50, 14, 6, 12, 0.12);
@@ -141,6 +142,39 @@ public final class Player extends Entity {
     public int getLevel() { return level; }
     public int getExperience() { return experience; }
     public int getGold() { return gold; }
+    public boolean isGodMode() { return godMode; }
+
+    public void setGodMode(boolean enabled) {
+        this.godMode = enabled;
+        if (enabled) {
+            fullRestore();
+            clearStatusEffects();
+        }
+    }
+
+    @Override
+    public int takeDamage(int rawDamage) {
+        if (godMode) {
+            return 0;
+        }
+        return super.takeDamage(rawDamage);
+    }
+
+    @Override
+    public boolean spendMp(int cost) {
+        if (godMode) {
+            return cost >= 0;
+        }
+        return super.spendMp(cost);
+    }
+
+    @Override
+    public int drainMp(int amount) {
+        if (godMode) {
+            return 0;
+        }
+        return super.drainMp(amount);
+    }
 
     public void grantRewards(int xp, int goldReward) {
         this.experience += Math.max(0, xp);

@@ -267,6 +267,11 @@ public final class GameEngine {
     private boolean codexOpen = false;
     private int codexTab = 0;
     private int codexPage = 0;
+    private boolean adminMenuOpen = false;
+    private boolean unlockAllStageDoors = false;
+    private boolean autoPerfectCheat = false;
+    private int adminTargetStage = 0;
+    private String adminMessage = "Pilih cheat [1]-[5] atau Kiri/Kanan untuk memilih stage.";
 
     public GameEngine(GameConfig config) {
         this(config, new Random());
@@ -293,6 +298,10 @@ public final class GameEngine {
 
     public Codex getCodex() { return codex; }
     public boolean isCodexOpen() { return codexOpen; }
+    public boolean isAdminMenuOpen() { return adminMenuOpen; }
+    public boolean isGodModeEnabled() { return player.isGodMode(); }
+    public boolean isUnlockAllStageDoorsEnabled() { return unlockAllStageDoors; }
+    public boolean isAutoPerfectCheatEnabled() { return autoPerfectCheat; }
 
     private void announceAchievements(List<Achievement> unlocked) {
         if (unlocked == null || unlocked.isEmpty()) {
@@ -387,6 +396,22 @@ public final class GameEngine {
         }
         if (action == InputAction.QUIT) {
             this.running = false;
+            return;
+        }
+        if (action == InputAction.OPEN_ADMIN) {
+            this.telemetryDashboardOpen = false;
+            this.codexOpen = false;
+            this.adminMenuOpen = !this.adminMenuOpen;
+            if (this.adminMenuOpen) {
+                this.adminTargetStage = worldMap.getCurrentStage();
+                this.adminMessage = "Menu Admin tersembunyi terbuka. Pilih cheat [1]-[5].";
+            }
+            soundManager.playMenuSelect();
+            this.dirty = true;
+            return;
+        }
+        if (adminMenuOpen) {
+            handleAdminInput(action);
             return;
         }
         if (action == InputAction.OPEN_TELEMETRY) {
@@ -888,7 +913,7 @@ public final class GameEngine {
             dirty = true;
             return;
         }
-        if (dx > 0 && worldMap.getTile(tx, ty) == WorldMap.Tile.PORTAL && worldMap.isBossAlive()) {
+        if (dx > 0 && worldMap.getTile(tx, ty) == WorldMap.Tile.PORTAL && worldMap.isBossAlive() && !unlockAllStageDoors) {
             statusBanner = "Portal terkunci! Kalahkan bos stage ini dulu.";
             dirty = true;
             return;
@@ -1080,7 +1105,12 @@ public final class GameEngine {
     private void executePlayerCombatAction(CombatAction action) {
         long reactionMs = telemetry.consumeActionableReactionMs();
         int levelBefore = player.getLevel();
-        CombatResult result = combatEngine.executeTurn(player, activeEnemy, action);
+        CombatResult result = autoPerfectCheat
+            ? combatEngine.executeTurn(player, activeEnemy, action, 1.65, true, true)
+            : combatEngine.executeTurn(player, activeEnemy, action);
+        if (autoPerfectCheat && result.getEnemyIntent() != null && !result.getEnemyIntent().isDefensive()) {
+            recordInteractiveParryOutcome(true);
+        }
 
         for (String line : result.getLogEntries()) {
             pushLog(line);
@@ -1434,13 +1464,167 @@ public final class GameEngine {
             case VICTORY -> renderVictory(buffer);
             case GAME_OVER -> renderGameOver(buffer);
         }
-        if (telemetryDashboardOpen) {
+        if (adminMenuOpen) {
+            buttons.clear();
+            renderAdminMenu(buffer);
+        } else if (telemetryDashboardOpen) {
             buttons.clear();
             renderTelemetryDashboard(buffer);
         } else if (codexOpen) {
             buttons.clear();
             renderCodex(buffer);
         }
+    }
+
+    private void handleAdminInput(InputAction action) {
+        dirty = true;
+        if (action == InputAction.CANCEL || action == InputAction.OPEN_ADMIN) {
+            adminMenuOpen = false;
+            soundManager.playMenuSelect();
+            return;
+        }
+        switch (action) {
+            case OPTION_1 -> {
+                boolean next = !player.isGodMode();
+                player.setGodMode(next);
+                soundManager.playLevelUp();
+                adminMessage = "Mode Dewa (God Mode): " + (next ? "AKTIF (kebal damage & MP tak terbatas)" : "MATI");
+            }
+            case OPTION_2 -> {
+                grantAllGameItems();
+                soundManager.playLevelUp();
+                adminMessage = "Semua senjata, zirah, ramuan (x9), pet (6/6), jurus bos, & +9999 Gold diberikan!";
+            }
+            case OPTION_3 -> {
+                unlockAllStageDoors = !unlockAllStageDoors;
+                soundManager.playMenuSelect();
+                adminMessage = "Buka Semua Pintu Stage: " + (unlockAllStageDoors ? "AKTIF (bebas masuk portal mana saja)" : "MATI");
+            }
+            case OPTION_4 -> {
+                autoPerfectCheat = !autoPerfectCheat;
+                soundManager.playMenuSelect();
+                adminMessage = "Serangan & Parry Selalu Sempurna: " + (autoPerfectCheat ? "AKTIF" : "MATI");
+            }
+            case LEFT -> {
+                adminTargetStage = Math.max(0, adminTargetStage - 1);
+                adminMessage = "Target pindah stage: Stage " + (adminTargetStage + 1) + " (tekan [5] / Enter untuk lompat).";
+            }
+            case RIGHT -> {
+                adminTargetStage = Math.min(98, adminTargetStage + 1);
+                adminMessage = "Target pindah stage: Stage " + (adminTargetStage + 1) + " (tekan [5] / Enter untuk lompat).";
+            }
+            case OPTION_5, CONFIRM -> {
+                teleportToStage(adminTargetStage);
+            }
+            default -> { }
+        }
+    }
+
+    private void grantAllGameItems() {
+        player.grantRewards(0, 9999);
+        for (Weapon wpn : Weapon.allCatalogWeapons()) {
+            if (!wpn.getId().equals(player.getEquippedWeapon().getId())
+                && player.getInventory().getQuantity(wpn.getId()) == 0) {
+                player.getInventory().addItem(wpn, 1);
+            }
+            codex.recordWeapon(wpn);
+        }
+        for (Armor arm : List.of(Armor.ironArmor(), Armor.knightPlate(), Armor.obsidianMail(), Armor.minotaurAegis())) {
+            if (!arm.getId().equals(player.getEquippedArmor().getId())
+                && player.getInventory().getQuantity(arm.getId()) == 0) {
+                player.getInventory().addItem(arm, 1);
+            }
+        }
+        upgradeArmor(Armor.minotaurAegis());
+        for (Potion pot : List.of(
+            Potion.healthPotion(), Potion.greaterHealthPotion(), Potion.manaPotion(),
+            Potion.elixirOfClarity(), Potion.heroicDraught(), Potion.magicPower())) {
+            player.getInventory().addItem(pot, 9);
+        }
+        for (Pet pet : Pet.values()) {
+            player.addPet(pet);
+            codex.recordPetHatched(pet);
+        }
+        if (player.getActivePet() == null) {
+            player.setActivePet(Pet.NAGA_API);
+        }
+        for (Ability skill : List.of(
+            com.adaptiverpg.combat.AbilityCatalog.dragonSlash(),
+            com.adaptiverpg.combat.AbilityCatalog.iceStorm(),
+            com.adaptiverpg.combat.AbilityCatalog.meteor(),
+            com.adaptiverpg.combat.AbilityCatalog.thunderStrike(),
+            com.adaptiverpg.combat.AbilityCatalog.voidNova())) {
+            player.learnAbility(skill);
+        }
+    }
+
+    private void teleportToStage(int targetStage) {
+        int safeStage = Math.max(0, targetStage);
+        this.unlockAllStageDoors = true;
+        refreshWorldDirector();
+        worldMap.prepareStageWithDirector(safeStage, directorPlan);
+        worldMap.setStage(safeStage, 2, 4);
+        escaped.clear();
+        pendingMonster = null;
+        engagedMonster = null;
+        adminMenuOpen = false;
+        soundManager.playEncounter();
+        codex.recordStageReached(safeStage);
+        statusBanner = "Pindah langsung ke " + worldMap.getStageName() + "!";
+        if (state != GameState.EXPLORATION) {
+            if (state.canTransitionTo(GameState.EXPLORATION)) {
+                transitionTo(GameState.EXPLORATION);
+            } else {
+                this.state = GameState.EXPLORATION;
+            }
+        }
+        dirty = true;
+    }
+
+    /**
+     * Menu Admin tersembunyi (hanya muncul ketika pemain menekan tombol ',').
+     */
+    private void renderAdminMenu(ScreenBuffer buffer) {
+        int w = buffer.getWidth();
+        int h = buffer.getHeight();
+        int bw = Math.min(84, Math.max(54, w - 6));
+        int bh = Math.min(22, Math.max(17, h - 4));
+        int x = (w - bw) / 2;
+        int y = Math.max(1, (h - bh) / 2);
+
+        buffer.fillRect(x, y, bw, bh, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(x, y, bw, bh, "PANEL ADMIN - DAFTAR CHEAT TERSEMBUNYI", ColorPalette.ARCANE, renderMode);
+
+        button(buffer, x + bw - 19, y + 1, 16, 1, "TUTUP [,/Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+        buffer.drawText(x + 3, y + 1, "Aktifkan atau matikan cheat di bawah ini:", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+
+        String godState = player.isGodMode() ? "[AKTIF]" : "[MATI] ";
+        button(buffer, x + 3, y + 3, bw - 6, 1,
+            "[1] Mode Dewa (God Mode - Kebal Damage & MP Penuh)   " + godState,
+            player.isGodMode() ? ColorPalette.SUCCESS : ColorPalette.HIGHLIGHT, InputAction.OPTION_1);
+
+        button(buffer, x + 3, y + 5, bw - 6, 1,
+            "[2] Dapatkan Semua Item (Senjata, Zirah, Ramuan, Pet 6/6, +9999G)",
+            ColorPalette.HIGHLIGHT, InputAction.OPTION_2);
+
+        String doorState = unlockAllStageDoors ? "[AKTIF]" : "[MATI] ";
+        button(buffer, x + 3, y + 7, bw - 6, 1,
+            "[3] Buka Semua Pintu Portal Stage (Tanpa Kalahkan Bos) " + doorState,
+            unlockAllStageDoors ? ColorPalette.SUCCESS : ColorPalette.BORDER, InputAction.OPTION_3);
+
+        String perfState = autoPerfectCheat ? "[AKTIF]" : "[MATI] ";
+        button(buffer, x + 3, y + 9, bw - 6, 1,
+            "[4] Serangan & Parry Selalu Sempurna (Auto-Perfect)    " + perfState,
+            autoPerfectCheat ? ColorPalette.SUCCESS : ColorPalette.BORDER, InputAction.OPTION_4);
+
+        buffer.drawText(x + 3, y + 11, "Lompat ke Pintu Stage Mana Saja (Kiri/Kanan pilih stage):",
+            ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        button(buffer, x + 3, y + 12, 16, 1, "< STAGE - [A]", ColorPalette.BORDER, InputAction.LEFT);
+        button(buffer, x + 21, y + 12, Math.max(20, bw - 42), 1,
+            "[5] LOMPAT KE STAGE " + (adminTargetStage + 1), ColorPalette.ARCANE, InputAction.OPTION_5);
+        button(buffer, x + bw - 19, y + 12, 16, 1, "STAGE + [D] >", ColorPalette.BORDER, InputAction.RIGHT);
+
+        buffer.drawText(x + 3, y + bh - 3, clip(adminMessage, bw - 6), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
     }
 
     private void handleCodexInput(InputAction action) {

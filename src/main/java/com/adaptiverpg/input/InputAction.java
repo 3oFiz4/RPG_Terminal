@@ -23,6 +23,7 @@ public enum InputAction {
     OPEN_SHOP,
     OPEN_TELEMETRY,
     OPEN_CODEX,
+    OPEN_ADMIN,
     TOGGLE_RENDER_MODE,
     TOGGLE_DIFFICULTY_MODE,
     TOGGLE_SOUND,

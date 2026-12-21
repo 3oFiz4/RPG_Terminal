@@ -237,8 +237,13 @@ public final class GameLoop {
     }
 
     private TimingResult runStrikeTimingMiniGame(CombatAction action, DifficultyProfile profile) throws IOException {
-        GameEngine.CombatVisualState visual = engine.getCombatVisual();
         int totalStages = profile.getAttackSliderCount(action, engine.getActiveEnemy().isBoss());
+        if (engine.isAutoPerfectCheatEnabled()) {
+            engine.getSoundManager().playStrikeStageHit(totalStages, true);
+            return new TimingResult(1.65, true, "SEMPURNA! (" + totalStages + "/" + totalStages + ")",
+                ColorPalette.HIGHLIGHT, totalStages, totalStages);
+        }
+        GameEngine.CombatVisualState visual = engine.getCombatVisual();
         double baseSpeed = profile.getAttackSliderSpeedMultiplier();
         double yellowHalfWidth = profile.getYellowZoneHalfWidth();
         int[] stageResults = new int[totalStages];
@@ -313,6 +318,9 @@ public final class GameLoop {
     }
 
     private boolean runEnemyParrySlider(DifficultyProfile profile, boolean playerWasPerfect) throws IOException {
+        if (engine.isAutoPerfectCheatEnabled()) {
+            return false;
+        }
         boolean isBoss = engine.getActiveEnemy().isBoss();
         boolean shocked = engine.getActiveEnemy().hasStatus(StatusEffect.SHOCK);
         boolean counterStance = engine.getActiveEnemy().isPhaseTwo()
@@ -407,6 +415,10 @@ public final class GameLoop {
     }
 
     private boolean runParryWindow(DifficultyProfile profile) throws IOException {
+        if (engine.isAutoPerfectCheatEnabled()) {
+            engine.getSoundManager().playParry();
+            return true;
+        }
         drainInputQueue();
         GameEngine.CombatVisualState visual = engine.getCombatVisual();
         long sweepMs = profile.getParrySweepDurationMs();
