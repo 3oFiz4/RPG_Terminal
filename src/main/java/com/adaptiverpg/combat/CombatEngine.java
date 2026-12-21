@@ -1,5 +1,6 @@
 package com.adaptiverpg.combat;
 
+import com.adaptiverpg.ai.BossPhaseStance;
 import com.adaptiverpg.ai.EnemyIntent;
 import com.adaptiverpg.ai.PlayerTendencyTracker;
 import com.adaptiverpg.entities.Enemy;
@@ -214,6 +215,11 @@ public final class CombatEngine {
                 ));
                 if (enemy.isAlive()) {
                     tryApplyElementalStatus(attackElement, enemy, false, playerCrit, lastTurnSuperEffective, logs);
+                    if (enemy.isPhaseTwo() && enemy.getPhaseStance() == BossPhaseStance.COUNTER_STRIKE && playerDamage > 0) {
+                        int reflect = Math.max(2, (int) Math.round(playerDamage * 0.15));
+                        int taken = player.takeDamage(reflect);
+                        logs.add(String.format("Tangkisan Balik %s memantulkan %d kerusakan!", enemy.getName(), taken));
+                    }
                 }
                 if (outcome.mitigatedByDefense() && playerDamage <= 3) {
                     ineffective = true;
@@ -257,7 +263,14 @@ public final class CombatEngine {
             case ITEM -> {
                 Potion potion = (Potion) player.getInventory().findItem(action.getItemId()).orElseThrow();
                 player.getInventory().removeItem(potion.getId(), 1);
-                int healedHp = player.heal(potion.getHpRestore());
+                int hpAmt = potion.getHpRestore();
+                boolean reducedByBoss = enemy.isPhaseTwo()
+                    && enemy.getPhaseStance() == BossPhaseStance.BLOOD_PRESSURE
+                    && hpAmt > 0;
+                if (reducedByBoss) {
+                    hpAmt = Math.max(1, (int) Math.round(hpAmt * 0.65));
+                }
+                int healedHp = player.heal(hpAmt);
                 int restoredMp = player.restoreMp(potion.getMpRestore());
                 ineffective = (healedHp == 0 && restoredMp == 0);
                 if ("magic_power".equals(potion.getId())) {
@@ -266,8 +279,9 @@ public final class CombatEngine {
                     logs.add("Kekuatan sihir aktif! ATK +10.");
                 }
                 logs.add(String.format(
-                    "%s uses %s (+%d HP, +%d MP).",
-                    player.getName(), potion.getName(), healedHp, restoredMp
+                    "%s memakai %s (+%d HP, +%d MP)%s.",
+                    player.getName(), potion.getName(), healedHp, restoredMp,
+                    reducedByBoss ? " [ditekan Tekanan Darah bos!]" : ""
                 ));
             }
             case DEFEND -> {
@@ -304,7 +318,7 @@ public final class CombatEngine {
         if (!enemy.isAlive()) {
             player.grantRewards(enemy.getXpReward(), enemy.getGoldReward());
             logs.add(String.format(
-                "%s is defeated! Gained %d XP and %d Gold.",
+                "%s berhasil dikalahkan! Dapat %d XP dan %d Gold.",
                 enemy.getName(), enemy.getXpReward(), enemy.getGoldReward()
             ));
             CombatResult victory = new CombatResult(
@@ -312,6 +326,18 @@ public final class CombatEngine {
                 playerDamage, 0, playerCrit, false, abilityEffective, ineffective, null
             );
             return new PlayerPhaseOutcome(victory, action.getType(), playerDamage, playerCrit, abilityEffective, ineffective, logs);
+        }
+
+        // Periksa transisi Bos Fase 2 (HP <= 50%)
+        enemy.tryTriggerPhaseTwo(tendencyTracker).ifPresent(logs::add);
+
+        if (!player.isAlive()) {
+            logs.add(player.getName() + " tumbang terkena pantulan serangan!");
+            CombatResult defeat = new CombatResult(
+                CombatResult.Status.PLAYER_DEFEAT, logs, action.getType(),
+                playerDamage, 0, playerCrit, false, abilityEffective, ineffective, null
+            );
+            return new PlayerPhaseOutcome(defeat, action.getType(), playerDamage, playerCrit, abilityEffective, ineffective, logs);
         }
 
         return new PlayerPhaseOutcome(null, action.getType(), playerDamage, playerCrit, abilityEffective, ineffective, logs);
@@ -414,6 +440,12 @@ public final class CombatEngine {
                 int drained = player.drainMp(6);
                 if (drained > 0) {
                     msg.append(String.format(" (-%d MP)", drained));
+                }
+            }
+            if (enemy.isPhaseTwo() && enemy.getPhaseStance() == BossPhaseStance.ARCANE_DISRUPT && !parried) {
+                int extraDrain = player.drainMp(4);
+                if (extraDrain > 0) {
+                    msg.append(String.format(" (-%d MP Pemecah Sihir)", extraDrain));
                 }
             }
             msg.append(".");

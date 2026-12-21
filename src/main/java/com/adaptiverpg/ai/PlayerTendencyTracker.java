@@ -57,6 +57,32 @@ public final class PlayerTendencyTracker {
     public CombatActionType getLastAction() { return lastAction; }
     public int getWindowCount() { return recentActions.size(); }
 
+    public int getTotalCount(CombatActionType type) {
+        return totalCounts.getOrDefault(type, 0);
+    }
+
+    public Map<CombatActionType, Integer> getTotalCounts() {
+        return java.util.Collections.unmodifiableMap(totalCounts);
+    }
+
+    /**
+     * Mengembalikan jenis aksi non-kabur yang paling sering dipakai pemain pada pertarungan ini.
+     */
+    public CombatActionType getDominantAction() {
+        CombatActionType best = CombatActionType.ATTACK;
+        int bestCount = -1;
+        for (CombatActionType type : new CombatActionType[]{
+            CombatActionType.ATTACK, CombatActionType.ABILITY, CombatActionType.DEFEND, CombatActionType.ITEM
+        }) {
+            int count = totalCounts.getOrDefault(type, 0);
+            if (count > bestCount) {
+                bestCount = count;
+                best = type;
+            }
+        }
+        return best;
+    }
+
     public boolean isPredictable() {
         return consecutiveSameAction >= 3;
     }

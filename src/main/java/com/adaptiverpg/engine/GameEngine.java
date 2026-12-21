@@ -1710,13 +1710,16 @@ public final class GameEngine {
         int h = buffer.getHeight();
         DifficultyProfile profile = difficultyController.getCurrentProfile();
         String tierLabel = profile.getTier().getDisplayName();
+        String phaseTag = activeEnemy.isPhaseTwo() && activeEnemy.getPhaseStance() != null
+            ? " | FASE 2: " + activeEnemy.getPhaseStance().getDisplayName()
+            : "";
         String title = activeEnemy.isBoss()
-            ? String.format("BOSS BATTLE: %s (%s) | Turn %d | %s %.2fx | SFX: %s",
-                activeEnemy.getName().toUpperCase(), activeEnemy.getTitle(),
-                combatEngine.getTurnNumber(), tierLabel, profile.scalarLevel(), soundManager.isEnabled() ? "ON" : "OFF")
-            : String.format("COMBAT - Turn %d | Tier: %s (%.2fx %s) | SFX: %s",
+            ? String.format("PERTARUNGAN BOS: %s%s | Giliran %d | %s %.2fx | SFX: %s",
+                activeEnemy.getName().toUpperCase(), phaseTag,
+                combatEngine.getTurnNumber(), tierLabel, profile.scalarLevel(), soundManager.isEnabled() ? "NYALA" : "MATI")
+            : String.format("PERTARUNGAN - Giliran %d | Tingkat: %s (%.2fx %s) | SFX: %s",
                 combatEngine.getTurnNumber(), tierLabel, profile.scalarLevel(), difficultyController.getMode(),
-                soundManager.isEnabled() ? "ON" : "OFF");
+                soundManager.isEnabled() ? "NYALA" : "MATI");
         buffer.drawStyledBox(0, 0, w, h, title, activeEnemy.isBoss() ? ColorPalette.DANGER : ColorPalette.BORDER, renderMode);
 
         Sprite heroSprite = gearedHero();
@@ -1820,9 +1823,11 @@ public final class GameEngine {
                 heroBadges.isEmpty() ? ColorPalette.MUTED : ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
 
             int rightX = 5 + cardW;
-            String enemyHeader = (activeEnemy.isBoss() ? (ascii ? "[BOS] " : "\uF521 BOS: ") : "")
+            String phaseBadge = activeEnemy.isPhaseTwo() ? " FASE 2" : "";
+            String enemyHeader = (activeEnemy.isBoss() ? (ascii ? "[BOS" + phaseBadge + "] " : "\uF521 BOS" + phaseBadge + ": ") : "")
                 + activeEnemy.getName() + " [" + activeEnemy.getElement().label + "]";
-            buffer.drawStyledBox(rightX, statsY, cardW, 5, enemyHeader, ColorPalette.DANGER, renderMode);
+            buffer.drawStyledBox(rightX, statsY, cardW, 5, enemyHeader,
+                activeEnemy.isPhaseTwo() ? ColorPalette.ARCANE : ColorPalette.DANGER, renderMode);
             buffer.drawText(rightX + 2, statsY + 1, String.format("%s%3d/%3d ", hpTag, activeEnemy.getHp(), activeEnemy.getEffectiveMaxHp()), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
             buffer.drawBar(rightX + 16, statsY + 1, cardW - 19, activeEnemy.getHp(), activeEnemy.getEffectiveMaxHp(), hpColor(activeEnemy.getHpRatio()), renderMode);
             buffer.drawText(rightX + 2, statsY + 2, String.format("ATK %d  %sDEF %d  Lemah: %s",
@@ -1832,11 +1837,16 @@ public final class GameEngine {
             buffer.drawPill(rightX + cardW - tierLabel.length() - 6, statsY + 2,
                 " " + tierLabel.toUpperCase() + " ", ColorPalette.BG_DEFAULT, tierColor(profile.getTier()), renderMode);
             String enemyBadges = activeEnemy.formatStatusBadges();
-            String statusLine = enemyBadges.isEmpty()
-                ? "Aksi Terakhir: " + (previousEnemyIntent != null ? previousEnemyIntent.getDisplayName() : "Mengamati polamu...")
-                : "Status: " + enemyBadges;
+            String statusLine;
+            if (!enemyBadges.isEmpty()) {
+                statusLine = "Status: " + enemyBadges;
+            } else if (activeEnemy.isPhaseTwo() && activeEnemy.getPhaseStance() != null) {
+                statusLine = "Fase 2: " + activeEnemy.getPhaseStance().getDisplayName();
+            } else {
+                statusLine = "Aksi Terakhir: " + (previousEnemyIntent != null ? previousEnemyIntent.getDisplayName() : "Mengamati polamu...");
+            }
             buffer.drawText(rightX + 2, statsY + 3, clip(statusLine, cardW - 4),
-                enemyBadges.isEmpty() ? ColorPalette.HIGHLIGHT : ColorPalette.ARCANE, ColorPalette.BG_DEFAULT);
+                (!enemyBadges.isEmpty() || activeEnemy.isPhaseTwo()) ? ColorPalette.ARCANE : ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
         }
 
         int menuY = compact ? Math.min(statsY + 4, h - 8) : statsY + 6;
@@ -1858,13 +1868,15 @@ public final class GameEngine {
                     break;
                 }
                 TextColor logColor = ColorPalette.FG_DEFAULT;
-                if (entry.contains("CRITICAL") || entry.contains("LEVEL UP") || entry.contains("MYTHICAL")) {
+                if (entry.contains("FASE 2!")) {
+                    logColor = ColorPalette.ARCANE;
+                } else if (entry.contains("CRITICAL") || entry.contains("KRITIS") || entry.contains("SANGAT EFEKTIF") || entry.contains("LEVEL UP") || entry.contains("BOS MITOLOGI")) {
                     logColor = ColorPalette.HIGHLIGHT;
-                } else if (entry.contains("PARRIED")) {
+                } else if (entry.contains("PARRIED") || entry.contains("DITANGKIS")) {
                     logColor = ColorPalette.BORDER;
-                } else if (entry.contains("defeated") || entry.contains("fled")) {
+                } else if (entry.contains("defeated") || entry.contains("dikalahkan") || entry.contains("fled")) {
                     logColor = ColorPalette.SUCCESS;
-                } else if (entry.contains("fallen") || entry.contains("uses")) {
+                } else if (entry.contains("fallen") || entry.contains("tumbang") || entry.contains("uses")) {
                     logColor = ColorPalette.DANGER;
                 }
                 String clipped = entry.length() > logW - 5 ? entry.substring(0, logW - 5) : entry;

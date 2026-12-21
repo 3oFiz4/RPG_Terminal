@@ -314,12 +314,16 @@ public final class GameLoop {
     private boolean runEnemyParrySlider(DifficultyProfile profile, boolean playerWasPerfect) throws IOException {
         boolean isBoss = engine.getActiveEnemy().isBoss();
         boolean shocked = engine.getActiveEnemy().hasStatus(StatusEffect.SHOCK);
-        double attemptChance = profile.getEnemyParryAttemptChance(isBoss) * (shocked ? 0.45 : 1.0);
+        boolean counterStance = engine.getActiveEnemy().isPhaseTwo()
+            && engine.getActiveEnemy().getPhaseStance() == com.adaptiverpg.ai.BossPhaseStance.COUNTER_STRIKE;
+        double baseAttempt = profile.getEnemyParryAttemptChance(isBoss) + (counterStance ? 0.15 : 0.0);
+        double attemptChance = Math.min(0.80, baseAttempt) * (shocked ? 0.45 : 1.0);
         if (random.nextDouble() >= attemptChance) {
             return false;
         }
 
-        double successChance = profile.getEnemyParrySuccessChance(isBoss, playerWasPerfect) * (shocked ? 0.55 : 1.0);
+        double baseSuccess = profile.getEnemyParrySuccessChance(isBoss, playerWasPerfect) + (counterStance ? 0.12 : 0.0);
+        double successChance = Math.min(0.90, baseSuccess) * (shocked ? 0.55 : 1.0);
         boolean willParry = random.nextDouble() < successChance;
         double targetCenter = 0.55;
         double yellowHalf = 0.11;

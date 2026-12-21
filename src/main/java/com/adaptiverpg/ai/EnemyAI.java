@@ -155,6 +155,37 @@ public final class EnemyAI {
         ) {
             boolean smartMove = random.nextDouble() < Math.max(0.45, decisionQuality);
 
+            // Fase 2 Adaptif: bos secara aktif menangkal pola Fase 1 pemain
+            if (self.isPhaseTwo() && self.getPhaseStance() != null) {
+                double stanceRoll = random.nextDouble();
+                switch (self.getPhaseStance()) {
+                    case GUARD_CRUSHER -> {
+                        if (stanceRoll < 0.72) {
+                            return EnemyIntent.GUARD_BREAK;
+                        }
+                    }
+                    case ARCANE_DISRUPT -> {
+                        if (stanceRoll < 0.70 && target.getMp() >= 4) {
+                            return EnemyIntent.INTERRUPT;
+                        }
+                    }
+                    case COUNTER_STRIKE -> {
+                        if (!self.isDefending() && stanceRoll < 0.48) {
+                            return EnemyIntent.BONE_SHIELD;
+                        }
+                        if (stanceRoll < 0.85) {
+                            return EnemyIntent.AGGRESSIVE_STRIKE;
+                        }
+                    }
+                    case BLOOD_PRESSURE -> {
+                        if (stanceRoll < 0.60) {
+                            return EnemyIntent.HEAVY_CLEAVE;
+                        }
+                        return EnemyIntent.AGGRESSIVE_STRIKE;
+                    }
+                }
+            }
+
             if (smartMove && tendencies.getWindowCount() >= 1) {
                 if (tendencies.getConsecutiveDefends() >= 1 || (prefersGuardCrush && tendencies.recentRatio(CombatActionType.DEFEND) >= 0.30)) {
                     return EnemyIntent.GUARD_BREAK;

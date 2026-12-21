@@ -1,11 +1,15 @@
 package com.adaptiverpg.entities;
 
+import com.adaptiverpg.ai.BossPhaseStance;
 import com.adaptiverpg.ai.EnemyDecisionPolicy;
 import com.adaptiverpg.ai.EnemyIntent;
 import com.adaptiverpg.ai.PlayerTendencyTracker;
+import com.adaptiverpg.combat.CombatActionType;
+import com.adaptiverpg.combat.ElementalAffinity;
 import com.adaptiverpg.renderer.Element;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Random;
 
 /**
@@ -32,9 +36,35 @@ public abstract class Enemy extends Entity {
     private double stageHp = 1.0;
     private String stageName;
     private Element element = Element.NEUTRAL;
+    private int phase = 1;
+    private BossPhaseStance phaseStance;
+    private CombatActionType counteredAction;
 
     public Element getElement() { return element; }
     public void setElement(Element element) { this.element = element == null ? Element.NEUTRAL : element; }
+    public int getPhase() { return phase; }
+    public boolean isPhaseTwo() { return phase >= 2; }
+    public BossPhaseStance getPhaseStance() { return phaseStance; }
+    public CombatActionType getCounteredAction() { return counteredAction; }
+
+    /**
+     * Memicu transisi Fase 2 bos ketika HP <= 50%: mengganti elemen & memilih sikap penangkal
+     * terhadap pola aksi yang paling sering digunakan pemain di Fase 1.
+     */
+    public Optional<String> tryTriggerPhaseTwo(PlayerTendencyTracker tendencies) {
+        if (!boss || phase >= 2 || !isAlive() || getHpRatio() > 0.50) {
+            return Optional.empty();
+        }
+        this.phase = 2;
+        this.counteredAction = tendencies != null ? tendencies.getDominantAction() : CombatActionType.ATTACK;
+        this.phaseStance = BossPhaseStance.fromDominantAction(this.counteredAction);
+        this.element = ElementalAffinity.shiftElement(this.element);
+        clearStatusEffects();
+        return Optional.of(String.format(
+            "FASE 2! %s mengamuk! Membaca pola %s -> %s & berganti elemen %s!",
+            getName(), phaseStance.getCounteredLabel(), phaseStance.getDisplayName(), element.label
+        ));
+    }
 
     /** Makes enemies tougher the deeper the stage (0-based). */
     public void scaleForStage(int stage) {
@@ -139,12 +169,17 @@ public abstract class Enemy extends Entity {
 
     @Override
     public int getEffectiveAttack() {
-        return Math.max(1, (int) Math.round(getBaseAttack() * damageMultiplier * stageAttack));
+        double phaseMult = 1.0;
+        if (phase >= 2) {
+            phaseMult = phaseStance == BossPhaseStance.GUARD_CRUSHER ? 1.22 : 1.12;
+        }
+        return Math.max(1, (int) Math.round(getBaseAttack() * damageMultiplier * stageAttack * phaseMult));
     }
 
     @Override
     public int getEffectiveDefense() {
-        return applyDefenseStatusModifier((int) Math.round(getBaseDefense() * defenseMultiplier));
+        double phaseDef = (phase >= 2 && phaseStance == BossPhaseStance.COUNTER_STRIKE) ? 1.18 : 1.0;
+        return applyDefenseStatusModifier((int) Math.round(getBaseDefense() * defenseMultiplier * phaseDef));
     }
 
     public EnemyIntent chooseIntent(Player target, PlayerTendencyTracker tendencies, Random random) {
