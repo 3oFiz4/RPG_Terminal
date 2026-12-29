@@ -245,6 +245,7 @@ public final class GameEngine {
     private final SoundManager soundManager;
     private final AdaptiveWorldDirector worldDirector;
     private final Codex codex;
+    private final Leaderboard leaderboard;
     private final Random random;
     private final CombatVisualState combatVisual = new CombatVisualState();
 
@@ -267,6 +268,10 @@ public final class GameEngine {
     private boolean codexOpen = false;
     private int codexTab = 0;
     private int codexPage = 0;
+    private boolean leaderboardOpen = false;
+    private long runStartedAt = System.currentTimeMillis();
+    private int runKills = 0;
+    private int runBossesDefeated = 0;
     private boolean adminMenuOpen = false;
     private boolean unlockAllStageDoors = false;
     private boolean autoPerfectCheat = false;
@@ -291,13 +296,21 @@ public final class GameEngine {
         this.soundManager = new SoundManager(config.isSoundEnabled());
         this.worldDirector = new AdaptiveWorldDirector();
         this.codex = new Codex();
+        this.leaderboard = new Leaderboard(Leaderboard.defaultPathForSave(config.getSaveFilePath()));
+        try {
+            this.leaderboard.load();
+        } catch (IOException ignored) {
+            // Start with an empty leaderboard if file cannot be read
+        }
         this.player = new Player("Hero");
         this.worldMap = new WorldMap();
         refreshWorldDirector();
     }
 
     public Codex getCodex() { return codex; }
+    public Leaderboard getLeaderboard() { return leaderboard; }
     public boolean isCodexOpen() { return codexOpen; }
+    public boolean isLeaderboardOpen() { return leaderboardOpen; }
     public boolean isAdminMenuOpen() { return adminMenuOpen; }
     public boolean isGodModeEnabled() { return player.isGodMode(); }
     public boolean isUnlockAllStageDoorsEnabled() { return unlockAllStageDoors; }
@@ -370,9 +383,11 @@ public final class GameEngine {
         com.adaptiverpg.renderer.DefeatFx.draw(canvas, gearedHero(), System.currentTimeMillis() - victoryStartedAt);
         canvas.flush(buffer, 0, 0);
         int cx = buffer.getWidth() / 2;
-        button(buffer, cx - 32, buffer.getHeight() - 5, 30, 3, "DASBOR ANALITIK [T]",
+        button(buffer, cx - 44, buffer.getHeight() - 5, 28, 3, "DASBOR ANALITIK [T]",
             ColorPalette.BORDER, InputAction.OPEN_TELEMETRY);
-        button(buffer, cx + 2, buffer.getHeight() - 5, 30, 3, "LANJUT [Enter]",
+        button(buffer, cx - 14, buffer.getHeight() - 5, 28, 3, "PAPAN REKOR [R]",
+            ColorPalette.ARCANE, InputAction.OPEN_LEADERBOARD);
+        button(buffer, cx + 16, buffer.getHeight() - 5, 28, 3, "LANJUT [Enter]",
             ColorPalette.HIGHLIGHT, InputAction.CONFIRM);
     }
 
@@ -401,6 +416,7 @@ public final class GameEngine {
         if (action == InputAction.OPEN_ADMIN) {
             this.telemetryDashboardOpen = false;
             this.codexOpen = false;
+            this.leaderboardOpen = false;
             this.adminMenuOpen = !this.adminMenuOpen;
             if (this.adminMenuOpen) {
                 this.adminTargetStage = worldMap.getCurrentStage();
@@ -416,6 +432,7 @@ public final class GameEngine {
         }
         if (action == InputAction.OPEN_TELEMETRY) {
             this.codexOpen = false;
+            this.leaderboardOpen = false;
             this.telemetryDashboardOpen = !this.telemetryDashboardOpen;
             soundManager.playMenuSelect();
             this.dirty = true;
@@ -423,10 +440,27 @@ public final class GameEngine {
         }
         if (action == InputAction.OPEN_CODEX) {
             this.telemetryDashboardOpen = false;
+            this.leaderboardOpen = false;
             this.codexOpen = !this.codexOpen;
             this.codexPage = 0;
             soundManager.playMenuSelect();
             this.dirty = true;
+            return;
+        }
+        if (action == InputAction.OPEN_LEADERBOARD) {
+            this.telemetryDashboardOpen = false;
+            this.codexOpen = false;
+            this.leaderboardOpen = !this.leaderboardOpen;
+            soundManager.playMenuSelect();
+            this.dirty = true;
+            return;
+        }
+        if (leaderboardOpen) {
+            if (action == InputAction.CANCEL || action == InputAction.CONFIRM) {
+                this.leaderboardOpen = false;
+                soundManager.playMenuSelect();
+                this.dirty = true;
+            }
             return;
         }
         if (codexOpen) {
@@ -827,6 +861,9 @@ public final class GameEngine {
                 this.player = new Player("Hero");
                 this.worldMap = new WorldMap();
                 this.labyrinthConquered = false;
+                this.runStartedAt = System.currentTimeMillis();
+                this.runKills = 0;
+                this.runBossesDefeated = 0;
                 resetEncounters();
                 player.setPowerBuff(0);
                 this.statusBanner = "Jelajahi gurun dengan WASD. Kalahkan bos [B] untuk membuka portal [>].";
@@ -836,6 +873,7 @@ public final class GameEngine {
                 soundManager.playMenuSelect();
                 try {
                     if (saveManager.load(player, worldMap, bayesianEstimator, difficultyController, codex)) {
+                        this.runStartedAt = System.currentTimeMillis();
                         resetEncounters();
                         player.setPowerBuff(0);
                         codex.recordWeapon(player.getEquippedWeapon());
@@ -1209,10 +1247,17 @@ public final class GameEngine {
             }
 
             if (victory) {
+                runKills++;
+                if (activeEnemy.isBoss()) {
+                    runBossesDefeated++;
+                }
                 List<Achievement> unlocked = codex.recordEnemyDefeated(
                     activeEnemy, difficultyController.getCurrentProfile().getTier());
                 String bossLootMsg = handleBossVictoryDrops();
                 soundManager.playVictory();
+                if (activeEnemy.isBoss()) {
+                    recordCurrentRunToLeaderboard("VICTORY");
+                }
                 if ("minotaur".equals(activeEnemy.getArchetypeId())) {
                     labyrinthConquered = true;
                     statusBanner = "KEMENANGAN LEGENDARIS! Portal ke stage berikutnya terbuka!" + bossLootMsg;
@@ -1225,6 +1270,7 @@ public final class GameEngine {
                 statusBanner = "Escaped safely back to exploration.";
                 transitionTo(GameState.EXPLORATION);
             } else {
+                recordCurrentRunToLeaderboard("GAME OVER");
                 soundManager.playGameOver();
                 statusBanner = "Defeated by " + activeEnemy.getName() + "... Press [1] or [Enter] to return to Main Menu.";
                 transitionTo(GameState.GAME_OVER);
@@ -1473,6 +1519,9 @@ public final class GameEngine {
         } else if (codexOpen) {
             buttons.clear();
             renderCodex(buffer);
+        } else if (leaderboardOpen) {
+            buttons.clear();
+            renderLeaderboard(buffer);
         }
     }
 
@@ -1922,6 +1971,98 @@ public final class GameEngine {
         }
     }
 
+    private void recordCurrentRunToLeaderboard(String outcome) {
+        long durationSec = Math.max(0L, (System.currentTimeMillis() - runStartedAt) / 1000L);
+        int stageReached = Math.max(worldMap.getCurrentStage() + 1, codex.getMaxStageReached() + 1);
+        int rank = leaderboard.recordRun(
+            stageReached,
+            player.getLevel(),
+            player.getGold(),
+            runKills,
+            runBossesDefeated,
+            difficultyController.getCurrentProfile().getTier(),
+            outcome,
+            durationSec
+        );
+        try {
+            leaderboard.save();
+        } catch (IOException ignored) {
+            // Do not crash gameplay if leaderboard storage is unavailable
+        }
+        if (rank == 1) {
+            pushLog("REKOR PRIBADI BARU (#1)! Skor: " + leaderboard.getBestRecord().map(Leaderboard.RunRecord::score).orElse(0));
+        }
+    }
+
+    /**
+     * Layar Papan Rekor Pribadi (Personal Best Leaderboard).
+     */
+    private void renderLeaderboard(ScreenBuffer buffer) {
+        int w = buffer.getWidth();
+        int h = buffer.getHeight();
+        buffer.fillRect(0, 0, w, h, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(0, 0, w, h,
+            "PAPAN REKOR PRIBADI  |  Total Percobaan: " + leaderboard.getTotalRunsRecorded(),
+            ColorPalette.ARCANE, renderMode);
+        button(buffer, Math.max(2, w - 20), 1, 18, 1, "TUTUP [R/Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+
+        // Ringkasan Rekor Terbaik
+        int sumY = 3;
+        int sumH = 5;
+        buffer.drawStyledBox(2, sumY, w - 4, sumH, "REKOR TERBAIK ANDA", ColorPalette.HIGHLIGHT, renderMode);
+        Optional<Leaderboard.RunRecord> best = leaderboard.getBestRecord();
+        if (best.isPresent()) {
+            Leaderboard.RunRecord top = best.get();
+            String line1 = String.format(
+                "Skor Terbaik: %d   |   Stage Tertinggi: %d   |   Level Tertinggi: %d   |   Kill Terbanyak: %d",
+                top.score(), leaderboard.getHighestStage(), leaderboard.getHighestLevel(), leaderboard.getMostKills()
+            );
+            String line2 = String.format(
+                "Run #1: %s pada Tier %s  |  Bos: %d  |  Gold: %d  |  Durasi: %s  |  %s",
+                top.outcome(), top.difficultyTier(), top.bossesDefeated(), top.gold(),
+                Leaderboard.formatDuration(top.durationSeconds()), top.recordedAt()
+            );
+            buffer.drawText(4, sumY + 1, clip(line1, w - 8), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            buffer.drawText(4, sumY + 2, clip(line2, w - 8), ColorPalette.SUCCESS, ColorPalette.BG_DEFAULT);
+        } else {
+            buffer.drawText(4, sumY + 1,
+                "Belum ada rekor tercatat. Kalahkan Bos atau selesaikan percobaan untuk mencatat rekor pribadi Anda!",
+                ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        }
+
+        // Tabel Top 10 Rekor
+        int tableY = sumY + sumH + 1;
+        int tableH = Math.max(8, h - tableY - 2);
+        buffer.drawStyledBox(2, tableY, w - 4, tableH, "TOP 10 REKOR PRIBADI", ColorPalette.BORDER, renderMode);
+
+        String header = String.format("%-4s %-9s %-6s %-4s %-6s %-5s %-11s %-10s %-7s %s",
+            "#", "SKOR", "STAGE", "LV", "KILL", "BOS", "TIER", "HASIL", "DURASI", "TANGGAL");
+        buffer.drawText(4, tableY + 1, clip(header, w - 8), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+        buffer.drawText(4, tableY + 2, "-".repeat(Math.max(10, Math.min(w - 8, 96))), ColorPalette.STONE_DARK, ColorPalette.BG_DEFAULT);
+
+        List<Leaderboard.RunRecord> entries = leaderboard.getTopRecords();
+        if (entries.isEmpty()) {
+            buffer.drawText(4, tableY + 4, "(Belum ada data papan rekor)", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        } else {
+            int maxRows = Math.max(1, tableH - 4);
+            for (int i = 0; i < Math.min(entries.size(), maxRows); i++) {
+                Leaderboard.RunRecord r = entries.get(i);
+                String rowText = String.format("%-4s %-9d %-6d %-4d %-6d %-5d %-11s %-10s %-7s %s",
+                    "#" + (i + 1), r.score(), r.stageReached(), r.playerLevel(),
+                    r.kills(), r.bossesDefeated(), r.difficultyTier(), r.outcome(),
+                    Leaderboard.formatDuration(r.durationSeconds()), r.recordedAt());
+                TextColor rowColor = i == 0
+                    ? ColorPalette.HIGHLIGHT
+                    : ("VICTORY".equalsIgnoreCase(r.outcome()) ? ColorPalette.SUCCESS : ColorPalette.FG_DEFAULT);
+                buffer.drawText(4, tableY + 3 + i, clip(rowText, w - 8), rowColor, ColorPalette.BG_DEFAULT);
+            }
+        }
+
+        buffer.drawText(3, h - 2,
+            clip("Skor dihitung dari Stage, Level, Kill, Bos, Gold, Bonus Kemenangan, dan pengali Tier Bayesian. Tekan [R] atau [Esc] untuk tutup.", w - 6),
+            ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+    }
+
     private void renderMainMenu(ScreenBuffer buffer) {
         int w = buffer.getWidth();
         int h = buffer.getHeight();
@@ -1964,22 +2105,25 @@ public final class GameEngine {
 
         DifficultyTier tier = difficultyController.getCurrentProfile().getTier();
         boolean ascii = renderMode == RenderMode.PLAIN_ASCII;
-        int boxH = 11;
+        int boxH = 12;
         buffer.fillRect(menuX, menuY, menuW, boxH, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
         buffer.drawStyledBox(menuX, menuY, menuW, boxH, (ascii ? "MAIN MENU" : "\uF11B  MAIN MENU"), ColorPalette.HIGHLIGHT, renderMode);
         buffer.drawText(menuX + 3, menuY + 2, "[1] " + (ascii ? "" : "\uF521 ") + "New Adventure", ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
         buffer.drawText(menuX + 3, menuY + 3, "[2] " + (ascii ? "" : "\uF290 ") + "Load Saved Game" + (saveManager.saveExists() ? " (Available)" : " (None)"),
             ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-        buffer.drawText(menuX + 3, menuY + 4, "[M] Render Mode : " + renderMode.getDisplayName(),
+        buffer.drawText(menuX + 3, menuY + 4, "[R] Personal Best Leaderboard"
+            + leaderboard.getBestRecord().map(r -> " (Best: " + r.score() + ")").orElse(""),
+            ColorPalette.ARCANE, ColorPalette.BG_DEFAULT);
+        buffer.drawText(menuX + 3, menuY + 5, "[M] Render Mode : " + renderMode.getDisplayName(),
             ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
-        buffer.drawText(menuX + 3, menuY + 5, "[F] Difficulty  : " + difficultyController.getMode(),
+        buffer.drawText(menuX + 3, menuY + 6, "[F] Difficulty  : " + difficultyController.getMode(),
             tierColor(tier), ColorPalette.BG_DEFAULT);
-        buffer.drawPill(menuX + menuW - tier.getDisplayName().length() - 6, menuY + 5,
+        buffer.drawPill(menuX + menuW - tier.getDisplayName().length() - 6, menuY + 6,
             " " + tier.getDisplayName().toUpperCase() + " ", ColorPalette.BG_DEFAULT, tierColor(tier), renderMode);
-        buffer.drawText(menuX + 3, menuY + 6, "[N] " + (ascii ? "" : (soundManager.isEnabled() ? "\uF028 " : "\uF026 "))
+        buffer.drawText(menuX + 3, menuY + 7, "[N] " + (ascii ? "" : (soundManager.isEnabled() ? "\uF028 " : "\uF026 "))
             + "Sound SFX   : " + (soundManager.isEnabled() ? "ON" : "OFF"),
             ColorPalette.SUCCESS, ColorPalette.BG_DEFAULT);
-        buffer.drawText(menuX + 3, menuY + 8, "[Q] Quit", ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
+        buffer.drawText(menuX + 3, menuY + 9, "[Q] Quit", ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
 
         buffer.drawText(2, h - 2, statusBanner, ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
     }
@@ -1995,14 +2139,18 @@ public final class GameEngine {
 
         int bw = 36;
         int x = (w - bw) / 2;
-        button(buffer, x, 18, bw, 3, "MAIN BARU [1]", ColorPalette.HIGHLIGHT, InputAction.OPTION_1);
-        button(buffer, x, 22, bw, 3, saveManager.saveExists() ? "LANJUTKAN [2]" : "LANJUTKAN [2] (kosong)",
+        button(buffer, x, 17, bw, 3, "MAIN BARU [1]", ColorPalette.HIGHLIGHT, InputAction.OPTION_1);
+        button(buffer, x, 21, bw, 3, saveManager.saveExists() ? "LANJUTKAN [2]" : "LANJUTKAN [2] (kosong)",
             saveManager.saveExists() ? ColorPalette.SUCCESS : ColorPalette.STONE_DARK, InputAction.OPTION_2);
-        button(buffer, x, 26, bw, 3, "SUARA: " + (soundManager.isEnabled() ? "NYALA" : "MATI") + " [N]",
+        String bestLabel = leaderboard.getBestRecord()
+            .map(r -> "PAPAN REKOR [R] (" + r.score() + ")")
+            .orElse("PAPAN REKOR [R]");
+        button(buffer, x, 25, bw, 3, bestLabel, ColorPalette.ARCANE, InputAction.OPEN_LEADERBOARD);
+        button(buffer, x, 29, 17, 3, "SUARA:" + (soundManager.isEnabled() ? "ON" : "OFF") + " [N]",
             ColorPalette.BORDER, InputAction.TOGGLE_SOUND);
-        button(buffer, x, 30, bw, 3, "KESULITAN: " + difficultyController.getMode() + " [F]",
+        button(buffer, x + 19, 29, 17, 3, "SULIT [F]",
             ColorPalette.FG_DEFAULT, InputAction.TOGGLE_DIFFICULTY_MODE);
-        button(buffer, x, 34, bw, 3, "KELUAR [Q]", ColorPalette.DANGER, InputAction.QUIT);
+        button(buffer, x, 33, bw, 3, "KELUAR [Q]", ColorPalette.DANGER, InputAction.QUIT);
         buffer.drawText(2, h - 1, clip(statusBanner, w - 30), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
         buffer.drawText(w - 22, h - 1, "[M] Ganti tampilan", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
     }

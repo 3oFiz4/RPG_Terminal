@@ -18,7 +18,8 @@ public final class Main {
 
     public static void main(String[] args) {
         GameConfig config = parseArgs(args);
-        try (TerminalRenderer renderer = new TerminalRenderer()) {
+        boolean forceGui = hasFlag(args, "--gui");
+        try (TerminalRenderer renderer = new TerminalRenderer(forceGui)) {
             GameEngine engine = new GameEngine(config);
             InputHandler inputHandler = new InputHandler(renderer);
             GameLoop loop = new GameLoop(engine, renderer, inputHandler);
@@ -27,6 +28,18 @@ public final class Main {
             System.err.println("Terminal error: " + e.getMessage());
             System.exit(1);
         }
+    }
+
+    private static boolean hasFlag(String[] args, String flag) {
+        if (args == null) {
+            return false;
+        }
+        for (String arg : args) {
+            if (flag.equalsIgnoreCase(arg)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static GameConfig parseArgs(String[] args) {

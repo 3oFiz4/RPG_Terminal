@@ -62,3 +62,12 @@ tasks.register('arcade', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.adaptiverpg.arcade.ArcadeGame'
 }
+
+tasks.register('prepareJpackageInput', Copy) {
+    group = 'distribution'
+    description = 'Collects the application JAR and runtime dependencies for jpackage.'
+    dependsOn tasks.named('jar')
+    from(tasks.named('jar'))
+    from(configurations.runtimeClasspath)
+    into(layout.buildDirectory.dir('jpackage-input'))
+}

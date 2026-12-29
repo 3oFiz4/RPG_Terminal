@@ -32,7 +32,11 @@ public final class TerminalRenderer implements AutoCloseable {
     private Thread shutdownHook;
 
     public TerminalRenderer() throws IOException {
-        this(createDefaultTerminal(), true);
+        this(createDefaultTerminal(false), true);
+    }
+
+    public TerminalRenderer(boolean forceGuiWindow) throws IOException {
+        this(createDefaultTerminal(forceGuiWindow), true);
     }
 
     /**
@@ -51,13 +55,16 @@ public final class TerminalRenderer implements AutoCloseable {
     private static final int DEFAULT_ROWS = 42;
     private static final int FONT_SIZE_PT = 15;
 
-    private static Terminal createDefaultTerminal() throws IOException {
+    private static Terminal createDefaultTerminal(boolean forceGuiWindow) throws IOException {
         DefaultTerminalFactory factory = new DefaultTerminalFactory()
             .setMouseCaptureMode(com.googlecode.lanterna.terminal.MouseCaptureMode.CLICK_RELEASE)
             .setInitialTerminalSize(new TerminalSize(DEFAULT_COLS, DEFAULT_ROWS))
             .setTerminalEmulatorTitle("Adaptive Terminal RPG — Mythic Labyrinth");
         if (!GraphicsEnvironment.isHeadless()) {
             factory.setTerminalEmulatorFontConfiguration(buildFontConfiguration());
+            if (forceGuiWindow) {
+                return factory.createTerminalEmulator();
+            }
         }
         try {
             return factory.createTerminal();

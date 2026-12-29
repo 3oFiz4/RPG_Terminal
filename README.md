@@ -157,6 +157,7 @@ gradle run --console=plain --args="--mute"
 | `I` | Buka / Tutup Tas & Perlengkapan |
 | `P` | Buka / Tutup Toko Pet & Toko Senjata |
 | `C` | Buka / Tutup Bestiari, Kodeks Koleksi & Pencapaian |
+| `R` | Buka / Tutup Papan Rekor Pribadi (Leaderboard) |
 | `T` | Buka / Tutup Dasbor Telemetri & Analitik Bayesian |
 | `V` | Simpan Permainan & Progres Kodeks |
 | `M` | Ganti Mode Rendering (`Colored Blocks` / `Half-Blocks` / `Plain ASCII`) |
@@ -199,6 +200,31 @@ docs/
 ├── ARCHITECTURE.md
 └── STATISTICAL_MODEL.md
 ```
+
+## Rencana Fitur Mendatang
+
+Berikut beberapa fitur yang rencananya akan masuk di pembaruan berikutnya:
+
+1. Pilihan kelas karakter di awal permainan (seperti Ksatria, Penyihir, atau Pembunuh) supaya tiap run punya gaya main berbeda sejak lantai pertama.
+2. Sistem tempa dan upgrade senjata memakai material drop dari monster, jadi senjata lama tetap bisa dipakai lebih lama dan tidak cuma bergantung pada toko.
+3. Pohon skill sederhana saat naik level agar pemain bisa menentukan sendiri fokus status dan gaya tarungnya.
+4. Ruang rahasia di balik dinding retak yang bisa dibuka kalau pemain jeli membaca pola ubin dungeon.
+5. Jebakan lantai di peta eksplorasi seperti duri, ubin rapuh, dan panah dinding supaya eksplorasi tidak sekadar jalan dari musuh ke musuh.
+6. Mode Daily Run dengan seed harian yang sama untuk semua pemain, cocok buat adu skor di papan rekor.
+7. Tambahan musuh elit beraura khusus di stage dalam dengan pola slider lebih variatif dan peluang drop item langka.
+8. Sistem racik ramuan campuran, misalnya menggabungkan bahan elemen untuk bikin penawar racun atau buff ketahanan sementara.
+9. Evolusi pet setelah menemani pemain dalam sejumlah pertarungan, termasuk perubahan sprite dan bonus pasif baru.
+10. Kejadian acak di tengah dungeon seperti pedagang keliling, altar berisiko tinggi, atau teka-teki singkat berhadiah peti.
+11. Mode Boss Rush bagi pemain yang ingin langsung melawan 6 bos mitologi secara beruntun tanpa harus membersihkan peta dulu.
+12. Dukungan beberapa slot simpanan (slot 1 sampai 3) agar pemain bisa mencoba build lain tanpa menimpa progres lama.
+13. Pengaturan ulang tombol kontrol (keybinding) lewat file konfigurasi untuk pemain yang kurang cocok dengan tombol bawaan.
+14. Mode kontras tinggi dan penanda simbol tambahan agar elemen tetap mudah dibedakan oleh pemain dengan kesulitan membedakan warna.
+15. Ringkasan log pertarungan bos terakhir supaya pemain bisa meninjau ulang giliran mana yang membuat kalah.
+16. Efek lingkungan tiap bioma, misalnya badai pasir yang mengganggu akurasi atau panas gunung api yang menguras HP secara perlahan.
+17. Misi buruan singkat (bounty monster tertentu) di setiap stage sebagai sumber gold tambahan di luar peti harta.
+18. Opsi papan rekor daring (opsional, tidak wajib) bagi pemain yang ingin membandingkan skor *Apollyon* dengan pemain lain.
+19. Tambahan musik latar chiptune khusus untuk bioma lanjutan seperti Hutan Racun, Gua Kristal, Istana Petir, dan Dimensi Hampa.
+20. Mode main bergantian lokal (hot-seat) di satu perangkat untuk adu skor atau gantian menghadapi bos bareng teman.
 
 ## Dokumentasi
 
