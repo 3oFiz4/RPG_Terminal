@@ -203,28 +203,28 @@ docs/
 
 ## Rencana Fitur Mendatang
 
-Berikut beberapa fitur yang rencananya akan masuk di pembaruan berikutnya:
+Berikut beberapa hal ringan yang rencananya akan ditambahkan tanpa membuat game jadi rumit:
 
-1. Pilihan kelas karakter di awal permainan (seperti Ksatria, Penyihir, atau Pembunuh) supaya tiap run punya gaya main berbeda sejak lantai pertama.
-2. Sistem tempa dan upgrade senjata memakai material drop dari monster, jadi senjata lama tetap bisa dipakai lebih lama dan tidak cuma bergantung pada toko.
-3. Pohon skill sederhana saat naik level agar pemain bisa menentukan sendiri fokus status dan gaya tarungnya.
-4. Ruang rahasia di balik dinding retak yang bisa dibuka kalau pemain jeli membaca pola ubin dungeon.
-5. Jebakan lantai di peta eksplorasi seperti duri, ubin rapuh, dan panah dinding supaya eksplorasi tidak sekadar jalan dari musuh ke musuh.
-6. Mode Daily Run dengan seed harian yang sama untuk semua pemain, cocok buat adu skor di papan rekor.
-7. Tambahan musuh elit beraura khusus di stage dalam dengan pola slider lebih variatif dan peluang drop item langka.
-8. Sistem racik ramuan campuran, misalnya menggabungkan bahan elemen untuk bikin penawar racun atau buff ketahanan sementara.
-9. Evolusi pet setelah menemani pemain dalam sejumlah pertarungan, termasuk perubahan sprite dan bonus pasif baru.
-10. Kejadian acak di tengah dungeon seperti pedagang keliling, altar berisiko tinggi, atau teka-teki singkat berhadiah peti.
-11. Mode Boss Rush bagi pemain yang ingin langsung melawan 6 bos mitologi secara beruntun tanpa harus membersihkan peta dulu.
-12. Dukungan beberapa slot simpanan (slot 1 sampai 3) agar pemain bisa mencoba build lain tanpa menimpa progres lama.
-13. Pengaturan ulang tombol kontrol (keybinding) lewat file konfigurasi untuk pemain yang kurang cocok dengan tombol bawaan.
-14. Mode kontras tinggi dan penanda simbol tambahan agar elemen tetap mudah dibedakan oleh pemain dengan kesulitan membedakan warna.
-15. Ringkasan log pertarungan bos terakhir supaya pemain bisa meninjau ulang giliran mana yang membuat kalah.
-16. Efek lingkungan tiap bioma, misalnya badai pasir yang mengganggu akurasi atau panas gunung api yang menguras HP secara perlahan.
-17. Misi buruan singkat (bounty monster tertentu) di setiap stage sebagai sumber gold tambahan di luar peti harta.
-18. Opsi papan rekor daring (opsional, tidak wajib) bagi pemain yang ingin membandingkan skor *Apollyon* dengan pemain lain.
-19. Tambahan musik latar chiptune khusus untuk bioma lanjutan seperti Hutan Racun, Gua Kristal, Istana Petir, dan Dimensi Hampa.
-20. Mode main bergantian lokal (hot-seat) di satu perangkat untuk adu skor atau gantian menghadapi bos bareng teman.
+1. Pilihan ganti palet warna terminal supaya mata lebih nyaman saat main lama.
+2. Pengaturan volume suara dan musik (bukan cuma nyala atau mati).
+3. Tombol restart cepat di layar Game Over biar langsung mulai run baru tanpa balik ke menu utama dulu.
+4. Ringkasan singkat penyebab kekalahan di layar Game Over, misalnya musuh terakhir dan damage yang masuk.
+5. Petunjuk singkat di pertarungan pertama untuk mengenalkan timing bar dan parry buat pemain baru.
+6. Tambahan variasi monster biasa di tiap bioma supaya pertemuan di dungeon tidak cepat terasa sama.
+7. Tambahan koleksi senjata baru dengan animasi tebasan yang lebih bervariasi.
+8. Tambahan jenis pet baru yang bisa ditetaskan dari Telur Misteri.
+9. Indikator parry yang lebih jelas dengan tanda visual tambahan saat serangan musuh hampir mengenai hero.
+10. Efek animasi kecil saat membuka peti harta atau menyembuhkan diri di kuil.
+11. Mode kontras tinggi dan simbol pembeda elemen untuk pemain yang kesulitan membedakan warna tertentu.
+12. Pengaturan ulang tombol kontrol sederhana lewat file konfigurasi.
+13. Mode Daily Seed agar pemain bisa mencoba susunan dungeon harian yang sama untuk adu skor di papan rekor.
+14. Mode Boss Rematch buat pemain yang ingin langsung latihan ulang melawan bos yang sudah pernah dikalahkan.
+15. Tambahan variasi dialog dan ejekan musuh agar suasana duel terasa lebih hidup.
+16. Variasi musik latar chiptune tambahan untuk bioma-bioma stage lanjutan.
+17. Opsi ganti ukuran font dan skala jendela lewat argumen CLI atau menu pengaturan singkat.
+18. Tampilan riwayat singkat 5 aksi terakhir yang bisa dilihat sekilas di layar pertarungan.
+19. Penanda khusus di minimap untuk peti yang belum dibuka dan kuil yang masih aktif.
+20. Dukungan beberapa profil nama pemain yang bisa dipilih cepat di menu utama saat main bergantian di satu PC.
 
 ## Dokumentasi
 

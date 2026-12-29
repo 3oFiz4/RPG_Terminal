@@ -43,7 +43,9 @@ public final class Main {
     }
 
     private static GameConfig parseArgs(String[] args) {
-        GameConfig.Builder builder = new GameConfig.Builder().soundEnabled(true);
+        GameConfig.Builder builder = new GameConfig.Builder()
+            .soundEnabled(true)
+            .promptPlayerName(true);
         if (args == null) {
             return builder.build();
         }

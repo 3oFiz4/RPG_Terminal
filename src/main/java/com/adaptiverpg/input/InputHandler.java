@@ -43,6 +43,10 @@ public final class InputHandler {
         return resolve(key);
     }
 
+    public KeyStroke pollRawKey() throws IOException {
+        return renderer.pollInput();
+    }
+
     public static InputAction translate(KeyStroke key) {
         if (key == null) {
             return InputAction.NONE;

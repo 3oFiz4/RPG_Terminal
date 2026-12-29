@@ -19,7 +19,7 @@ public abstract class Entity {
 
     public record StatusTickOutcome(int totalDamage, boolean skipTurn, boolean slowed, List<String> logs) {}
 
-    private final String name;
+    private String name;
     private int maxHp;
     private int hp;
     private int maxMp;
@@ -56,6 +56,12 @@ public abstract class Entity {
     }
 
     public String getName() { return name; }
+
+    public void setName(String name) {
+        if (name != null && !name.isBlank()) {
+            this.name = name.trim();
+        }
+    }
     public int getMaxHp() { return maxHp; }
     public int getHp() { return hp; }
     public int getMaxMp() { return maxMp; }

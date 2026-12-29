@@ -26,6 +26,7 @@ public final class Leaderboard {
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     public record RunRecord(
+        String playerName,
         int score,
         int stageReached,
         int playerLevel,
@@ -38,10 +39,19 @@ public final class Leaderboard {
         String recordedAt
     ) {
         public RunRecord {
+            playerName = sanitizePlayerName(playerName);
             difficultyTier = difficultyTier == null || difficultyTier.isBlank() ? "Skilled" : difficultyTier;
             outcome = outcome == null || outcome.isBlank() ? "GAME OVER" : outcome;
             recordedAt = recordedAt == null || recordedAt.isBlank() ? LocalDateTime.now().format(DATE_FORMAT) : recordedAt;
         }
+    }
+
+    public static String sanitizePlayerName(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "Hero";
+        }
+        String trimmed = raw.trim();
+        return trimmed.length() > 14 ? trimmed.substring(0, 14) : trimmed;
     }
 
     private static final Comparator<RunRecord> RANK_ORDER = Comparator
@@ -111,6 +121,20 @@ public final class Leaderboard {
         String outcome,
         long durationSeconds
     ) {
+        return recordRun("Hero", stageReached, playerLevel, gold, kills, bossesDefeated, tier, outcome, durationSeconds);
+    }
+
+    public int recordRun(
+        String playerName,
+        int stageReached,
+        int playerLevel,
+        int gold,
+        int kills,
+        int bossesDefeated,
+        DifficultyTier tier,
+        String outcome,
+        long durationSeconds
+    ) {
         int score = calculateScore(
             stageReached,
             playerLevel,
@@ -121,6 +145,7 @@ public final class Leaderboard {
             "VICTORY".equalsIgnoreCase(outcome)
         );
         RunRecord entry = new RunRecord(
+            sanitizePlayerName(playerName),
             score,
             Math.max(1, stageReached),
             Math.max(1, playerLevel),
@@ -186,6 +211,7 @@ public final class Leaderboard {
         for (int i = 0; i < records.size(); i++) {
             RunRecord r = records.get(i);
             String prefix = "entry." + i + ".";
+            props.setProperty(prefix + "player", r.playerName());
             props.setProperty(prefix + "score", String.valueOf(r.score()));
             props.setProperty(prefix + "stage", String.valueOf(r.stageReached()));
             props.setProperty(prefix + "level", String.valueOf(r.playerLevel()));
@@ -216,6 +242,7 @@ public final class Leaderboard {
         for (int i = 0; i < count; i++) {
             String prefix = "entry." + i + ".";
             RunRecord r = new RunRecord(
+                props.getProperty(prefix + "player", "Hero"),
                 parseInt(props, prefix + "score", 0),
                 parseInt(props, prefix + "stage", 1),
                 parseInt(props, prefix + "level", 1),

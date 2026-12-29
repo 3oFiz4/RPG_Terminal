@@ -32,6 +32,7 @@ public final class GameConfig {
     private final double hysteresisBand;
     private final Path saveFilePath;
     private final boolean soundEnabled;
+    private final boolean promptPlayerName;
 
     private GameConfig(Builder builder) {
         this.initialRenderMode = builder.initialRenderMode;
@@ -47,6 +48,7 @@ public final class GameConfig {
         this.hysteresisBand = builder.hysteresisBand;
         this.saveFilePath = builder.saveFilePath;
         this.soundEnabled = builder.soundEnabled;
+        this.promptPlayerName = builder.promptPlayerName;
     }
 
     public static GameConfig defaults() {
@@ -66,6 +68,7 @@ public final class GameConfig {
     public double getHysteresisBand() { return hysteresisBand; }
     public Path getSaveFilePath() { return saveFilePath; }
     public boolean isSoundEnabled() { return soundEnabled; }
+    public boolean isPromptPlayerName() { return promptPlayerName; }
 
     public static final class Builder {
         private RenderMode initialRenderMode = RenderMode.COLORED_BLOCKS;
@@ -81,6 +84,7 @@ public final class GameConfig {
         private double hysteresisBand = 0.03;
         private Path saveFilePath = Path.of("saves", "rpg_save.properties");
         private boolean soundEnabled = false;
+        private boolean promptPlayerName = false;
 
         public Builder initialRenderMode(RenderMode mode) {
             this.initialRenderMode = Objects.requireNonNull(mode);
@@ -151,6 +155,11 @@ public final class GameConfig {
 
         public Builder soundEnabled(boolean soundEnabled) {
             this.soundEnabled = soundEnabled;
+            return this;
+        }
+
+        public Builder promptPlayerName(boolean promptPlayerName) {
+            this.promptPlayerName = promptPlayerName;
             return this;
         }
 

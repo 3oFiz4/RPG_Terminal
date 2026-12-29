@@ -55,6 +55,7 @@ public final class SaveManager {
         }
 
         Properties props = new Properties();
+        props.setProperty("player.name", player.getName());
         props.setProperty("player.hp", String.valueOf(player.getHp()));
         props.setProperty("player.mp", String.valueOf(player.getMp()));
         props.setProperty("player.level", String.valueOf(player.getLevel()));
@@ -118,6 +119,8 @@ public final class SaveManager {
             props.load(in);
         }
 
+        String savedName = props.getProperty("player.name", "Hero");
+        player.setName(savedName);
         int level = parseInt(props, "player.level", 1);
         int xp = parseInt(props, "player.xp", 0);
         int gold = parseInt(props, "player.gold", 25);

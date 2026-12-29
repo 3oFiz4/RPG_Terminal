@@ -13,6 +13,7 @@ import com.adaptiverpg.audio.SoundManager;
 import com.adaptiverpg.combat.Ability;
 import com.adaptiverpg.combat.CombatAction;
 import com.adaptiverpg.combat.CombatActionType;
+import com.adaptiverpg.combat.CombatDialogue;
 import com.adaptiverpg.combat.CombatEngine;
 import com.adaptiverpg.combat.CombatResult;
 import com.adaptiverpg.combat.ElementalAffinity;
@@ -41,6 +42,8 @@ import com.adaptiverpg.renderer.ScreenBuffer;
 import com.adaptiverpg.renderer.Sprite;
 import com.adaptiverpg.renderer.SpriteLoader;
 import com.googlecode.lanterna.TextColor;
+import com.googlecode.lanterna.input.KeyStroke;
+import com.googlecode.lanterna.input.KeyType;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
@@ -108,6 +111,12 @@ public final class GameEngine {
         private int shake;
         private double enemyDissolve;
         private double heroDissolve;
+        private String heroSpeech;
+        private String enemySpeech;
+        private boolean battleIntroActive;
+        private double battleIntroProgress;
+        private boolean battleIntroBoss;
+        private String battleIntroTitle = "";
 
         public void setFx(CombatFx.Kind kind, double progress, boolean onEnemy, boolean crit) {
             this.fx = kind;
@@ -151,7 +160,24 @@ public final class GameEngine {
             this.enemySliderTargetCenter = 0.50;
             this.enemySliderYellowHalfWidth = 0.11;
             this.enemySliderStatus = "";
+            this.battleIntroActive = false;
+            this.battleIntroProgress = 0.0;
         }
+
+        public void setSpeechBubbles(String heroLine, String enemyLine) {
+            this.heroSpeech = heroLine;
+            this.enemySpeech = enemyLine;
+        }
+        public String getHeroSpeech() { return heroSpeech; }
+        public String getEnemySpeech() { return enemySpeech; }
+
+        public void setBattleIntro(boolean active, double progress, boolean boss, String title) {
+            this.battleIntroActive = active;
+            this.battleIntroProgress = Math.max(0.0, Math.min(1.0, progress));
+            this.battleIntroBoss = boss;
+            this.battleIntroTitle = title != null ? title : "";
+        }
+        public boolean isBattleIntroActive() { return battleIntroActive; }
 
         public void setHeroOffsetX(int offset) { this.heroOffsetX = offset; }
         public void setEnemyOffsetX(int offset) { this.enemyOffsetX = offset; }
@@ -269,6 +295,9 @@ public final class GameEngine {
     private int codexTab = 0;
     private int codexPage = 0;
     private boolean leaderboardOpen = false;
+    private boolean nameEntryOpen = false;
+    private final StringBuilder nameDraft = new StringBuilder();
+    private boolean pendingBattleIntro = false;
     private long runStartedAt = System.currentTimeMillis();
     private int runKills = 0;
     private int runBossesDefeated = 0;
@@ -311,6 +340,13 @@ public final class GameEngine {
     public Leaderboard getLeaderboard() { return leaderboard; }
     public boolean isCodexOpen() { return codexOpen; }
     public boolean isLeaderboardOpen() { return leaderboardOpen; }
+    public boolean isNameEntryOpen() { return nameEntryOpen; }
+    public String getNameDraft() { return nameDraft.toString(); }
+    public boolean consumePendingBattleIntro() {
+        boolean pending = pendingBattleIntro;
+        pendingBattleIntro = false;
+        return pending;
+    }
     public boolean isAdminMenuOpen() { return adminMenuOpen; }
     public boolean isGodModeEnabled() { return player.isGodMode(); }
     public boolean isUnlockAllStageDoorsEnabled() { return unlockAllStageDoors; }
@@ -411,6 +447,16 @@ public final class GameEngine {
         }
         if (action == InputAction.QUIT) {
             this.running = false;
+            return;
+        }
+        if (nameEntryOpen) {
+            if (action == InputAction.CONFIRM) {
+                confirmNameAndStartNewGame();
+            } else if (action == InputAction.CANCEL) {
+                nameEntryOpen = false;
+                soundManager.playMenuSelect();
+                dirty = true;
+            }
             return;
         }
         if (action == InputAction.OPEN_ADMIN) {
@@ -858,16 +904,13 @@ public final class GameEngine {
         switch (action) {
             case OPTION_1, CONFIRM -> {
                 soundManager.playMenuSelect();
-                this.player = new Player("Hero");
-                this.worldMap = new WorldMap();
-                this.labyrinthConquered = false;
-                this.runStartedAt = System.currentTimeMillis();
-                this.runKills = 0;
-                this.runBossesDefeated = 0;
-                resetEncounters();
-                player.setPowerBuff(0);
-                this.statusBanner = "Jelajahi gurun dengan WASD. Kalahkan bos [B] untuk membuka portal [>].";
-                transitionTo(GameState.EXPLORATION);
+                if (config.isPromptPlayerName()) {
+                    nameDraft.setLength(0);
+                    nameEntryOpen = true;
+                    dirty = true;
+                } else {
+                    startNewGameWithName("Hero");
+                }
             }
             case OPTION_2 -> {
                 soundManager.playMenuSelect();
@@ -896,13 +939,19 @@ public final class GameEngine {
     }
 
     private void handleExplorationInput(InputAction action) {
-        if (pendingMonster != null) {
-            handleChoiceInput(action);
-            return;
-        }
         if (shopOpen) {
             handleShopInput(action);
             return;
+        }
+        if (pendingMonster != null) {
+            if (action == InputAction.OPTION_1 || action == InputAction.CONFIRM
+                || action == InputAction.OPTION_2 || action == InputAction.CANCEL) {
+                handleChoiceInput(action);
+                return;
+            }
+            // Allow movement and other exploration actions without freezing the player!
+            pendingMonster = null;
+            dirty = true;
         }
         if (action == InputAction.OPEN_SHOP) {
             shopOpen = true;
@@ -1077,6 +1126,11 @@ public final class GameEngine {
         this.previousEnemyIntent = null;
         this.combatSubMenu = CombatSubMenu.ROOT;
         this.combatVisual.reset();
+        this.pendingBattleIntro = true;
+        this.combatVisual.setSpeechBubbles(
+            CombatDialogue.generatePlayerLine(CombatDialogue.PlayerContext.OPENING, random),
+            CombatDialogue.generateEnemyLine(activeEnemy, CombatDialogue.randomOpeningMood(activeEnemy, random), random)
+        );
         this.combatLog.clear();
         String tierName = profile.getTier().getDisplayName();
         String elemInfo = "Elemen: " + activeEnemy.getElement().label
@@ -1216,6 +1270,7 @@ public final class GameEngine {
             telemetry.recordAiDecision(activeEnemy.getName(), result.getEnemyIntent(), reason);
         }
         previousEnemyIntent = result.getEnemyIntent();
+        updateCombatSpeechBubbles(action, result);
 
         if (result.isEncounterOver()) {
             player.setPowerBuff(0);
@@ -1510,7 +1565,10 @@ public final class GameEngine {
             case VICTORY -> renderVictory(buffer);
             case GAME_OVER -> renderGameOver(buffer);
         }
-        if (adminMenuOpen) {
+        if (nameEntryOpen) {
+            buttons.clear();
+            renderNameEntry(buffer);
+        } else if (adminMenuOpen) {
             buttons.clear();
             renderAdminMenu(buffer);
         } else if (telemetryDashboardOpen) {
@@ -1975,6 +2033,7 @@ public final class GameEngine {
         long durationSec = Math.max(0L, (System.currentTimeMillis() - runStartedAt) / 1000L);
         int stageReached = Math.max(worldMap.getCurrentStage() + 1, codex.getMaxStageReached() + 1);
         int rank = leaderboard.recordRun(
+            player.getName(),
             stageReached,
             player.getLevel(),
             player.getGold(),
@@ -2018,8 +2077,8 @@ public final class GameEngine {
                 top.score(), leaderboard.getHighestStage(), leaderboard.getHighestLevel(), leaderboard.getMostKills()
             );
             String line2 = String.format(
-                "Run #1: %s pada Tier %s  |  Bos: %d  |  Gold: %d  |  Durasi: %s  |  %s",
-                top.outcome(), top.difficultyTier(), top.bossesDefeated(), top.gold(),
+                "Run #1 (%s): %s pada Tier %s  |  Bos: %d  |  Gold: %d  |  Durasi: %s  |  %s",
+                top.playerName(), top.outcome(), top.difficultyTier(), top.bossesDefeated(), top.gold(),
                 Leaderboard.formatDuration(top.durationSeconds()), top.recordedAt()
             );
             buffer.drawText(4, sumY + 1, clip(line1, w - 8), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
@@ -2035,10 +2094,10 @@ public final class GameEngine {
         int tableH = Math.max(8, h - tableY - 2);
         buffer.drawStyledBox(2, tableY, w - 4, tableH, "TOP 10 REKOR PRIBADI", ColorPalette.BORDER, renderMode);
 
-        String header = String.format("%-4s %-9s %-6s %-4s %-6s %-5s %-11s %-10s %-7s %s",
-            "#", "SKOR", "STAGE", "LV", "KILL", "BOS", "TIER", "HASIL", "DURASI", "TANGGAL");
+        String header = String.format("%-4s %-14s %-8s %-6s %-4s %-5s %-4s %-10s %-10s %-6s %s",
+            "#", "NAMA", "SKOR", "STAGE", "LV", "KILL", "BOS", "TIER", "HASIL", "DURASI", "TANGGAL");
         buffer.drawText(4, tableY + 1, clip(header, w - 8), ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
-        buffer.drawText(4, tableY + 2, "-".repeat(Math.max(10, Math.min(w - 8, 96))), ColorPalette.STONE_DARK, ColorPalette.BG_DEFAULT);
+        buffer.drawText(4, tableY + 2, "-".repeat(Math.max(10, Math.min(w - 8, 108))), ColorPalette.STONE_DARK, ColorPalette.BG_DEFAULT);
 
         List<Leaderboard.RunRecord> entries = leaderboard.getTopRecords();
         if (entries.isEmpty()) {
@@ -2047,8 +2106,8 @@ public final class GameEngine {
             int maxRows = Math.max(1, tableH - 4);
             for (int i = 0; i < Math.min(entries.size(), maxRows); i++) {
                 Leaderboard.RunRecord r = entries.get(i);
-                String rowText = String.format("%-4s %-9d %-6d %-4d %-6d %-5d %-11s %-10s %-7s %s",
-                    "#" + (i + 1), r.score(), r.stageReached(), r.playerLevel(),
+                String rowText = String.format("%-4s %-14s %-8d %-6d %-4d %-5d %-4d %-10s %-10s %-6s %s",
+                    "#" + (i + 1), clip(r.playerName(), 14), r.score(), r.stageReached(), r.playerLevel(),
                     r.kills(), r.bossesDefeated(), r.difficultyTier(), r.outcome(),
                     Leaderboard.formatDuration(r.durationSeconds()), r.recordedAt());
                 TextColor rowColor = i == 0
@@ -2061,6 +2120,261 @@ public final class GameEngine {
         buffer.drawText(3, h - 2,
             clip("Skor dihitung dari Stage, Level, Kill, Bos, Gold, Bonus Kemenangan, dan pengali Tier Bayesian. Tekan [R] atau [Esc] untuk tutup.", w - 6),
             ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+    }
+
+    public void handleNameEntryKey(KeyStroke key) {
+        if (!nameEntryOpen || key == null) {
+            return;
+        }
+        KeyType type = key.getKeyType();
+        if (type == KeyType.Enter) {
+            confirmNameAndStartNewGame();
+            return;
+        }
+        if (type == KeyType.Escape) {
+            nameEntryOpen = false;
+            soundManager.playMenuSelect();
+            dirty = true;
+            return;
+        }
+        if (type == KeyType.Backspace) {
+            if (nameDraft.length() > 0) {
+                nameDraft.deleteCharAt(nameDraft.length() - 1);
+                dirty = true;
+            }
+            return;
+        }
+        if (type == KeyType.Character && key.getCharacter() != null) {
+            char ch = key.getCharacter();
+            if (nameDraft.length() < 14 && (Character.isLetterOrDigit(ch) || ch == ' ' || ch == '_' || ch == '-')) {
+                nameDraft.append(ch);
+                dirty = true;
+            }
+        }
+    }
+
+    private void confirmNameAndStartNewGame() {
+        String chosen = Leaderboard.sanitizePlayerName(nameDraft.toString());
+        nameEntryOpen = false;
+        soundManager.playMenuSelect();
+        startNewGameWithName(chosen);
+    }
+
+    private void startNewGameWithName(String playerName) {
+        this.player = new Player(Leaderboard.sanitizePlayerName(playerName));
+        this.worldMap = new WorldMap();
+        this.labyrinthConquered = false;
+        this.runStartedAt = System.currentTimeMillis();
+        this.runKills = 0;
+        this.runBossesDefeated = 0;
+        resetEncounters();
+        player.setPowerBuff(0);
+        this.statusBanner = "Halo " + player.getName() + "! Jelajahi dungeon dengan WASD. Kalahkan bos [B] untuk membuka portal [>].";
+        transitionTo(GameState.EXPLORATION);
+    }
+
+    private void renderNameEntry(ScreenBuffer buffer) {
+        int w = buffer.getWidth();
+        int h = buffer.getHeight();
+        int bw = Math.min(62, Math.max(44, w - 12));
+        int bh = 13;
+        int x = Math.max(1, (w - bw) / 2);
+        int y = Math.max(2, (h - bh) / 2);
+        buffer.fillRect(x, y, bw, bh, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(x, y, bw, bh, "MASUKKAN NAMA PETUALANG", ColorPalette.HIGHLIGHT, renderMode);
+
+        buffer.drawText(x + 3, y + 2, "Nama ini akan dicatat di Papan Rekor agar bisa dibandingkan dengan teman:",
+            ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        boolean blink = (System.currentTimeMillis() / 450) % 2 == 0;
+        String display = nameDraft.isEmpty() ? "(kosong = Hero)" : nameDraft.toString();
+        String cursor = blink ? "_" : " ";
+        int fieldW = bw - 6;
+        buffer.fillRect(x + 3, y + 4, fieldW, 3, ' ', ColorPalette.HIGHLIGHT, ColorPalette.STONE_DARK);
+        buffer.drawText(x + 5, y + 5, clip(display + (nameDraft.isEmpty() ? "" : cursor), fieldW - 4),
+            nameDraft.isEmpty() ? ColorPalette.MUTED : ColorPalette.HIGHLIGHT, ColorPalette.STONE_DARK);
+
+        buffer.drawText(x + 3, y + 8, "Ketik huruf/angka (maks 14), Backspace hapus, Enter mulai.",
+            ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+        int btnW = Math.min(24, (bw - 10) / 2);
+        button(buffer, x + 3, y + 9, btnW, 3, "MULAI [Enter]", ColorPalette.SUCCESS, InputAction.CONFIRM);
+        button(buffer, x + bw - btnW - 3, y + 9, btnW, 3, "BATAL [Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+    }
+
+    private void updateCombatSpeechBubbles(CombatAction action, CombatResult result) {
+        if (activeEnemy == null || result == null) {
+            return;
+        }
+        CombatDialogue.PlayerContext playerCtx;
+        CombatDialogue.EnemyMood enemyMood;
+
+        if (activeEnemy.isBoss() && activeEnemy.isPhaseTwo() && result.getLogEntries().stream().anyMatch(l -> l.contains("FASE 2"))) {
+            playerCtx = CombatDialogue.PlayerContext.BOSS_PHASE_TWO;
+            enemyMood = CombatDialogue.EnemyMood.PHASE_TWO;
+        } else if (action.getType() == CombatActionType.ITEM) {
+            playerCtx = CombatDialogue.PlayerContext.HEAL;
+            enemyMood = CombatDialogue.EnemyMood.MOCKING;
+        } else if (action.getType() == CombatActionType.DEFEND) {
+            playerCtx = CombatDialogue.PlayerContext.DEFEND;
+            enemyMood = CombatDialogue.EnemyMood.BOASTING;
+        } else if (result.isDefenseSucceeded() && result.getDamageReceivedByPlayer() < 15) {
+            playerCtx = CombatDialogue.PlayerContext.PARRY_SUCCESS;
+            enemyMood = CombatDialogue.EnemyMood.PARRIED;
+        } else if (result.isPlayerCriticalHit()) {
+            playerCtx = CombatDialogue.PlayerContext.CRITICAL;
+            enemyMood = CombatDialogue.EnemyMood.ANGRY;
+        } else if (result.getDamageReceivedByPlayer() > 0 && result.getDamageDealtByPlayer() == 0) {
+            playerCtx = CombatDialogue.PlayerContext.HURT;
+            enemyMood = CombatDialogue.EnemyMood.MOCKING;
+        } else if (result.getDamageDealtByPlayer() > 0) {
+            playerCtx = CombatDialogue.PlayerContext.ATTACK_HIT;
+            enemyMood = random.nextBoolean() ? CombatDialogue.EnemyMood.HURT : CombatDialogue.EnemyMood.ANGRY;
+        } else {
+            playerCtx = CombatDialogue.PlayerContext.OPENING;
+            enemyMood = CombatDialogue.EnemyMood.THREATENING;
+        }
+
+        combatVisual.setSpeechBubbles(
+            CombatDialogue.generatePlayerLine(playerCtx, random),
+            CombatDialogue.generateEnemyLine(activeEnemy, enemyMood, random)
+        );
+    }
+
+    private void renderCombatSpeechBubbles(ScreenBuffer buffer, int w, int topY) {
+        int maxBubbleW = Math.min(54, (w - 10) / 2);
+        if (maxBubbleW < 22) {
+            return;
+        }
+        String heroLine = combatVisual.getHeroSpeech();
+        if (heroLine != null && !heroLine.isBlank()) {
+            drawSpeechBubble(buffer, 3, topY, maxBubbleW, player.getName(), heroLine, ColorPalette.HP_HIGH, true);
+        }
+        String enemyLine = combatVisual.getEnemySpeech();
+        if (enemyLine != null && !enemyLine.isBlank() && activeEnemy != null) {
+            int ex = Math.max(4 + maxBubbleW, w - maxBubbleW - 3);
+            TextColor border = activeEnemy.isBoss() ? ColorPalette.DANGER : ColorPalette.HIGHLIGHT;
+            drawSpeechBubble(buffer, ex, topY, maxBubbleW, activeEnemy.getName(), enemyLine, border, false);
+        }
+    }
+
+    private void drawSpeechBubble(
+        ScreenBuffer buffer,
+        int x,
+        int y,
+        int maxW,
+        String speaker,
+        String message,
+        TextColor borderColor,
+        boolean tailLeft
+    ) {
+        int innerW = Math.max(12, maxW - 4);
+        List<String> lines = wrapTwoLines(message, innerW);
+        int boxW = Math.min(maxW, Math.max(speaker.length() + 6,
+            lines.stream().mapToInt(String::length).max().orElse(12) + 4));
+        int boxH = lines.size() + 2;
+        buffer.fillRect(x, y, boxW, boxH, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(x, y, boxW, boxH, clip(speaker, boxW - 4), borderColor, renderMode);
+        for (int i = 0; i < lines.size(); i++) {
+            buffer.drawText(x + 2, y + 1 + i, clip(lines.get(i), boxW - 4), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        }
+        int tailX = tailLeft ? x + 4 : Math.max(x + 2, x + boxW - 6);
+        buffer.drawText(tailX, y + boxH, "\\/", borderColor, ColorPalette.BG_DEFAULT);
+    }
+
+    private static List<String> wrapTwoLines(String text, int maxLen) {
+        if (text.length() <= maxLen) {
+            return List.of(text);
+        }
+        int split = text.lastIndexOf(' ', maxLen);
+        if (split <= 0) {
+            split = maxLen;
+        }
+        String first = text.substring(0, split).trim();
+        String rest = text.substring(split).trim();
+        if (rest.length() > maxLen) {
+            rest = rest.substring(0, Math.max(1, maxLen - 3)) + "...";
+        }
+        return List.of(first, rest);
+    }
+
+    /**
+     * Pokemon-style battle opening transition: double flash + alternating horizontal wipe for normal monsters,
+     * and dramatic crimson/gold warning strobe + iris shutter + boss reveal banner for bosses.
+     */
+    private void renderBattleIntroOverlay(ScreenBuffer buffer, int w, int h) {
+        double p = combatVisual.battleIntroProgress;
+        boolean boss = combatVisual.battleIntroBoss;
+
+        if (boss) {
+            // Phase 1 (0.00 - 0.25): Dramatic crimson/gold warning strobe
+            if (p < 0.25) {
+                boolean flash = ((int) (p * 28)) % 2 == 0;
+                TextColor bg = flash ? ColorPalette.DANGER : ColorPalette.BG_DEFAULT;
+                TextColor fg = flash ? ColorPalette.HIGHLIGHT : ColorPalette.DANGER;
+                buffer.fillRect(0, 0, w, h, flash ? '!' : ' ', fg, bg);
+                buffer.drawTextCentered(h / 2 - 1, "==================================================", ColorPalette.HIGHLIGHT, bg);
+                buffer.drawTextCentered(h / 2, "   !!! PERINGATAN: BOS MITOLOGI MUNCUL !!!   ", ColorPalette.HIGHLIGHT, bg);
+                buffer.drawTextCentered(h / 2 + 1, "==================================================", ColorPalette.HIGHLIGHT, bg);
+                return;
+            }
+            // Phase 2 (0.25 - 0.72): Cinematic iris/curtain shutter + Boss Title Banner
+            if (p < 0.72) {
+                double t = (p - 0.25) / 0.47;
+                int bandH = (int) Math.round((h / 2.0) * (1.0 - Math.abs(t - 0.5) * 1.4));
+                bandH = Math.max(3, Math.min(h / 2, bandH));
+                buffer.fillRect(0, 0, w, bandH, ' ', ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
+                buffer.fillRect(0, h - bandH, w, bandH, ' ', ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
+                buffer.fillRect(0, bandH, w, 1, '=', ColorPalette.HIGHLIGHT, ColorPalette.DANGER);
+                buffer.fillRect(0, Math.max(0, h - bandH - 1), w, 1, '=', ColorPalette.HIGHLIGHT, ColorPalette.DANGER);
+
+                int boxW = Math.min(72, w - 8);
+                int bx = (w - boxW) / 2;
+                int by = h / 2 - 3;
+                buffer.fillRect(bx, by, boxW, 6, ' ', ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+                buffer.drawStyledBox(bx, by, boxW, 6, "BOSS ENCOUNTER", ColorPalette.DANGER, renderMode);
+                buffer.drawTextCentered(by + 2, ">>> " + combatVisual.battleIntroTitle.toUpperCase() + " <<<",
+                    ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+                buffer.drawTextCentered(by + 3, "Siapkan Parry dan baca polanya!",
+                    ColorPalette.ARCANE, ColorPalette.BG_DEFAULT);
+                return;
+            }
+            // Phase 3 (0.72 - 1.00): Curtain opens cleanly revealing the arena
+            double open = (p - 0.72) / 0.28;
+            int curtain = (int) Math.round((h / 2.0) * (1.0 - open));
+            if (curtain > 0) {
+                buffer.fillRect(0, 0, w, curtain, ' ', ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
+                buffer.fillRect(0, h - curtain, w, curtain, ' ', ColorPalette.DANGER, ColorPalette.BG_DEFAULT);
+            }
+            return;
+        }
+
+        // Standard Pokemon-style wild monster intro
+        if (p < 0.22) {
+            boolean flash = ((int) (p * 24)) % 2 == 0;
+            if (flash) {
+                buffer.fillRect(0, 0, w, h, ' ', ColorPalette.BG_DEFAULT, ColorPalette.HIGHLIGHT);
+            }
+            return;
+        }
+        // Alternating horizontal venetian-blind bars sweeping closed then open
+        double sweep = p < 0.62 ? (p - 0.22) / 0.40 : 1.0 - ((p - 0.62) / 0.38);
+        int barLen = (int) Math.round(w * Math.max(0.0, Math.min(1.0, sweep)));
+        for (int row = 0; row < h; row++) {
+            boolean leftToRight = (row % 2) == 0;
+            int startX = leftToRight ? 0 : Math.max(0, w - barLen);
+            TextColor bandBg = (row % 4 < 2) ? ColorPalette.BG_DEFAULT : ColorPalette.STONE_DARK;
+            if (barLen > 0) {
+                buffer.fillRect(startX, row, barLen, 1, ' ', ColorPalette.HIGHLIGHT, bandBg);
+            }
+        }
+        if (p >= 0.35 && p <= 0.80) {
+            int boxW = Math.min(54, w - 8);
+            int bx = (w - boxW) / 2;
+            int by = h / 2 - 2;
+            buffer.fillRect(bx, by, boxW, 5, ' ', ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+            buffer.drawStyledBox(bx, by, boxW, 5, "PERTARUNGAN DIMULAI!", ColorPalette.HIGHLIGHT, renderMode);
+            buffer.drawTextCentered(by + 2, combatVisual.battleIntroTitle + " menghadang!",
+                ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        }
     }
 
     private void renderMainMenu(ScreenBuffer buffer) {
@@ -2292,7 +2606,9 @@ public final class GameEngine {
         int y = buffer.getHeight() - 6;
         boolean boss = worldMap.getBossIdAt(pendingMonster[0], pendingMonster[1]).isPresent();
         buffer.fillRect(1, y, bw, 5, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
-        buffer.drawStyledBox(1, y, bw, 5, boss ? "BOS STAGE MENGHADANG!" : "MONSTER DI DEPANMU!", ColorPalette.DANGER, renderMode);
+        buffer.drawStyledBox(1, y, bw, 5,
+            boss ? "BOS STAGE DI DEKATMU! (WASD tetap bebas jalan)" : "MONSTER DI DEKATMU! (WASD tetap bebas jalan)",
+            ColorPalette.DANGER, renderMode);
         int each = Math.min(28, (bw - 6) / 2);
         int x = 1 + (bw - (each * 2 + 4)) / 2;
         button(buffer, x, y + 1, each, 3, "LAWAN [1]", ColorPalette.DANGER, InputAction.OPTION_1);
@@ -2515,6 +2831,13 @@ public final class GameEngine {
             renderEnemySliderOverlay(buffer, w, pixel ? 6 : grassBottom + 1);
         } else if (combatVisual.parryWindowActive) {
             renderParryOverlay(buffer, w, pixel ? 6 : grassBottom + 1);
+        } else if (!compact) {
+            renderCombatSpeechBubbles(buffer, w, 2);
+        }
+
+        if (combatVisual.battleIntroActive) {
+            renderBattleIntroOverlay(buffer, w, h);
+            return;
         }
 
         int statsY = compact ? 11 : grassBottom + 2;

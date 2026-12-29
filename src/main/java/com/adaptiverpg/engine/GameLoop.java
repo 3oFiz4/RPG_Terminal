@@ -13,6 +13,9 @@ import com.adaptiverpg.renderer.CombatFx;
 import com.adaptiverpg.renderer.RenderMode;
 import com.adaptiverpg.renderer.TerminalRenderer;
 import com.googlecode.lanterna.TextColor;
+import com.googlecode.lanterna.input.KeyStroke;
+import com.googlecode.lanterna.input.MouseAction;
+import com.googlecode.lanterna.input.MouseActionType;
 
 import java.io.IOException;
 import java.util.Objects;
@@ -70,6 +73,14 @@ public final class GameLoop {
                     engine.transitionTo(GameState.EXPLORATION);
                     continue;
                 }
+                if (engine.getState() == GameState.COMBAT && engine.consumePendingBattleIntro()) {
+                    playBattleIntroAnimation();
+                    continue;
+                }
+                if (engine.isNameEntryOpen()) {
+                    handleNameEntryFrame();
+                    continue;
+                }
                 InputAction action = awaitAction();
                 if (action == InputAction.QUIT) {
                     engine.handleInput(action);
@@ -89,6 +100,66 @@ public final class GameLoop {
             music.close();
             renderer.close();
         }
+    }
+
+    private void handleNameEntryFrame() throws IOException {
+        long lastFrame = System.currentTimeMillis();
+        while (engine.isNameEntryOpen() && engine.isRunning()) {
+            KeyStroke raw = inputHandler.pollRawKey();
+            if (raw != null) {
+                if (raw instanceof MouseAction mouse) {
+                    if (mouse.getActionType() == MouseActionType.CLICK_DOWN) {
+                        InputAction clickAct = engine.actionAt(mouse.getPosition().getColumn(), mouse.getPosition().getRow());
+                        if (clickAct != InputAction.NONE) {
+                            engine.handleInput(clickAct);
+                            break;
+                        }
+                    }
+                } else {
+                    engine.handleNameEntryKey(raw);
+                    break;
+                }
+            }
+            if (renderer.handleResizeIfNeeded() || System.currentTimeMillis() - lastFrame >= 300L) {
+                renderFrame();
+                lastFrame = System.currentTimeMillis();
+            }
+            sleepQuietly(15L);
+        }
+    }
+
+    private void playBattleIntroAnimation() throws IOException {
+        if (engine.getActiveEnemy() == null || engine.getRenderMode() == RenderMode.PLAIN_ASCII) {
+            return;
+        }
+        boolean boss = engine.getActiveEnemy().isBoss();
+        String title = engine.getActiveEnemy().getName();
+        GameEngine.CombatVisualState visual = engine.getCombatVisual();
+        int frames = boss ? 28 : 18;
+        long frameMs = boss ? 42L : 34L;
+        engine.getSoundManager().playEncounter();
+
+        for (int i = 0; i <= frames; i++) {
+            double p = (double) i / frames;
+            visual.setBattleIntro(true, p, boss, title);
+            if (boss && p < 0.25) {
+                visual.setShake(i % 2 == 0 ? 2 : -2);
+            } else {
+                visual.setShake(0);
+            }
+            if (p > 0.65) {
+                double slide = 1.0 - ((p - 0.65) / 0.35);
+                visual.setHeroOffsetX((int) Math.round(-6 * slide));
+                visual.setEnemyOffsetX((int) Math.round(6 * slide));
+            }
+            renderFrame();
+            sleepQuietly(frameMs);
+        }
+        visual.setBattleIntro(false, 1.0, boss, title);
+        visual.setHeroOffsetX(0);
+        visual.setEnemyOffsetX(0);
+        visual.setShake(0);
+        engine.markDirty();
     }
 
     private static final long IDLE_FRAME_MS = 130L;
