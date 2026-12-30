@@ -26,6 +26,12 @@ public final class InputHandler {
 
     private InputAction resolve(KeyStroke key) {
         if (key instanceof com.googlecode.lanterna.input.MouseAction mouse) {
+            if (mouse.getActionType() == com.googlecode.lanterna.input.MouseActionType.SCROLL_UP) {
+                return InputAction.SCROLL_UP;
+            }
+            if (mouse.getActionType() == com.googlecode.lanterna.input.MouseActionType.SCROLL_DOWN) {
+                return InputAction.SCROLL_DOWN;
+            }
             return mouse.getActionType() == com.googlecode.lanterna.input.MouseActionType.CLICK_DOWN
                 ? clicks.apply(mouse.getPosition().getColumn(), mouse.getPosition().getRow())
                 : InputAction.NONE;

@@ -291,6 +291,7 @@ public final class GameEngine {
     private boolean dirty = true;
     private boolean labyrinthConquered = false;
     private boolean telemetryDashboardOpen = false;
+    private boolean telemetryDetailOpen = false;
     private boolean codexOpen = false;
     private int codexTab = 0;
     private int codexPage = 0;
@@ -480,6 +481,7 @@ public final class GameEngine {
             this.codexOpen = false;
             this.leaderboardOpen = false;
             this.telemetryDashboardOpen = !this.telemetryDashboardOpen;
+            this.telemetryDetailOpen = false;
             soundManager.playMenuSelect();
             this.dirty = true;
             return;
@@ -514,7 +516,11 @@ public final class GameEngine {
             return;
         }
         if (telemetryDashboardOpen) {
-            if (action == InputAction.CANCEL || action == InputAction.CONFIRM) {
+            if (action == InputAction.RIGHT) { // tombol [D]
+                this.telemetryDetailOpen = !this.telemetryDetailOpen;
+                soundManager.playMenuSelect();
+                this.dirty = true;
+            } else if (action == InputAction.CANCEL || action == InputAction.CONFIRM) {
                 this.telemetryDashboardOpen = false;
                 soundManager.playMenuSelect();
                 this.dirty = true;
@@ -807,6 +813,38 @@ public final class GameEngine {
             }
         }
         c.flush(buffer, col, row);
+    }
+
+    /** Lambang 8x8 untuk tiap pencapaian, urut sesuai enum Achievement. */
+    private static final String[][] EMBLEMS = {
+        {"...##...", "...##...", "..####..", ".######.", "########", "########", ".######.", "..####.."}, // tetes darah
+        {".######.", "########", "#..##..#", "#..##..#", "########", ".##..##.", ".######.", ".#.##.#."}, // tengkorak
+        {"....###.", "...###..", "..###...", ".######.", "...###..", "..###...", ".##.....", ".#......"}, // petir
+        {"########", "##.##.##", "##.##.##", "#......#", "##.##.##", ".#.##.#.", "..####..", "...##..."}, // perisai
+        {"...#....", "...##...", "..###.#.", ".####.##", ".#######", "###..###", "##....##", ".##..##."}, // api
+        {".##..##.", ".##..##.", "##....##", "##.##.##", "..####..", ".######.", ".######.", "..#..#.."}, // jejak
+        {"......##", ".....###", "....###.", "#..###..", ".####...", "..##....", ".####...", "##..#..."}, // pedang
+        {"......##", "......##", "....####", "....####", "..######", "..######", "########", "########"}, // tangga
+        {"#......#", "##....##", "########", "#..##..#", "########", "########", ".#.##.#.", "..####.."}, // iblis
+        {"#..##..#", "#..##..#", "##.##.##", "########", "########", "########", "........", "########"}  // mahkota
+    };
+
+    private void medal(ScreenBuffer buffer, int col, int row, int index, boolean unlocked) {
+        PixelCanvas c = medalBase();
+        String[] art = EMBLEMS[index];
+        for (int y = 0; y < 8; y++) {
+            for (int x = 0; x < 8; x++) {
+                if (art[y].charAt(x) == '#') c.set(6 + x, 6 + y, 0xFFF1C4);
+            }
+        }
+        if (!unlocked) dim(c);
+        c.flush(buffer, col, row);
+    }
+
+    private static void dim(PixelCanvas c) {
+        for (int y = 0; y < c.height(); y++) {
+            for (int x = 0; x < c.width(); x++) c.blend(x, y, 0x1C1630, 0.6);
+        }
     }
 
     private void renderShop(ScreenBuffer buffer) {
@@ -1512,15 +1550,28 @@ public final class GameEngine {
             buffer.drawText(x, y + h / 2, clip("< " + label + " >", w), color, ink);
         } else {
             int mid = y + h / 2;
+            // Lempeng batu dungeon: warna aksi hanya jadi semburat dan lis tepi.
+            TextColor face = tint(color, 0.28);
             if (h >= 3) {
-                buffer.fillRect(x, y, w, 1, '\u2584', color, ink);
-                buffer.fillRect(x, y + 2, w, 1, '\u2580', color, ink);
+                buffer.fillRect(x, y, w, 1, '\u2584', tint(color, 0.85), ink);
+                buffer.fillRect(x, y + 2, w, 1, '\u2580', tint(color, 0.50), ink);
             }
-            buffer.fillRect(x, mid, w, 1, ' ', ink, color);
+            buffer.fillRect(x, mid, w, 1, ' ', ink, face);
+            buffer.setCell(x, mid, '\u258C', color, face);
+            buffer.setCell(x + w - 1, mid, '\u2590', color, face);
             String text = clip(label, w - 2);
-            buffer.drawText(x + Math.max(0, (w - text.length()) / 2), mid, text, ink, color);
+            buffer.drawText(x + Math.max(0, (w - text.length()) / 2), mid, text, ColorPalette.FG_DEFAULT, face);
         }
         buttons.add(new Button(x, y, w, h, action));
+    }
+
+    /** Mencampur warna aksen dengan warna batu gelap. */
+    private static TextColor tint(TextColor accent, double amount) {
+        java.awt.Color a = accent.toColor();
+        return new TextColor.RGB(
+            (int) (46 + (a.getRed() - 46) * amount),
+            (int) (38 + (a.getGreen() - 38) * amount),
+            (int) (54 + (a.getBlue() - 54) * amount));
     }
 
     /** What a mouse click at this cell means. While a timing meter runs, any click is the strike. */
@@ -1573,7 +1624,11 @@ public final class GameEngine {
             renderAdminMenu(buffer);
         } else if (telemetryDashboardOpen) {
             buttons.clear();
-            renderTelemetryDashboard(buffer);
+            if (telemetryDetailOpen) {
+                renderTelemetryDashboard(buffer);
+            } else {
+                renderTelemetrySummary(buffer);
+            }
         } else if (codexOpen) {
             buttons.clear();
             renderCodex(buffer);
@@ -1748,8 +1803,8 @@ public final class GameEngine {
             case OPTION_4 -> { codexTab = 3; codexPage = 0; soundManager.playMenuSelect(); }
             case LEFT -> { codexTab = (codexTab + 3) % 4; codexPage = 0; soundManager.playMenuSelect(); }
             case RIGHT -> { codexTab = (codexTab + 1) % 4; codexPage = 0; soundManager.playMenuSelect(); }
-            case UP -> { codexPage = Math.max(0, codexPage - 1); }
-            case DOWN -> { codexPage++; }
+            case UP, SCROLL_UP -> { codexPage = Math.max(0, codexPage - 1); }
+            case DOWN, SCROLL_DOWN -> { codexPage++; }
             default -> { }
         }
     }
@@ -1775,13 +1830,13 @@ public final class GameEngine {
         InputAction[] tabActions = {InputAction.OPTION_1, InputAction.OPTION_2, InputAction.OPTION_3, InputAction.OPTION_4};
         int tabW = Math.max(16, Math.min(30, (w - 10) / 4));
         for (int i = 0; i < 4; i++) {
-            button(buffer, 3 + i * (tabW + 1), 2, tabW, 1, tabLabels[i],
+            button(buffer, 3 + i * (tabW + 1), 2, tabW, 1, (codexTab == i ? "\u25B6 " : "") + tabLabels[i],
                 codexTab == i ? ColorPalette.HIGHLIGHT : ColorPalette.STONE_DARK, tabActions[i]);
         }
 
         int bodyY = 4;
         int bodyH = Math.max(8, h - 7);
-        buffer.drawStyledBox(2, bodyY, w - 4, bodyH, "DAFTAR KOLEKSI (Kiri/Kanan: Tab | Atas/Bawah: Halaman)", ColorPalette.BORDER, renderMode);
+        buffer.drawStyledBox(2, bodyY, w - 4, bodyH, "DAFTAR KOLEKSI (Kiri/Kanan: Tab | Atas/Bawah: Gulir)", ColorPalette.BORDER, renderMode);
 
         switch (codexTab) {
             case 0 -> renderCodexWeapons(buffer, 4, bodyY + 1, w - 8, bodyH - 2);
@@ -1799,6 +1854,10 @@ public final class GameEngine {
 
     private void renderCodexWeapons(ScreenBuffer buffer, int x, int y, int w, int rows) {
         List<Weapon> all = Codex.weaponCatalog();
+        if (renderMode != RenderMode.PLAIN_ASCII && w >= 120 && rows >= 33) {
+            renderWeaponCards(buffer, x, y, w, rows, all);
+            return;
+        }
         boolean twoCols = w >= 96;
         int perCol = Math.max(1, rows - 1);
         int perPage = twoCols ? perCol * 2 : perCol;
@@ -1823,6 +1882,74 @@ public final class GameEngine {
         }
         buffer.drawText(x, y + rows - 1, String.format("Halaman %d/%d  (Atas/Bawah untuk ganti halaman)", codexPage + 1, pages),
             ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+    }
+
+    /** Kartu berlencana seperti tab Pencapaian; digulir per baris (codexPage = baris teratas). */
+    private void renderWeaponCards(ScreenBuffer buffer, int x, int y, int w, int rows, List<Weapon> all) {
+        int cw = Math.min(28, (w - 8) / 5);
+        int totalRows = (all.size() + 4) / 5;
+        int maxScroll = Math.max(0, totalRows - 2);
+        codexPage = Math.min(codexPage, maxScroll);
+
+        for (int i = codexPage * 5; i < Math.min(all.size(), (codexPage + 2) * 5); i++) {
+            Weapon wpn = all.get(i);
+            int cx = x + (i % 5) * (cw + 2);
+            int cy = y + (i / 5 - codexPage) * 16;
+            boolean found = codex.getDiscoveredWeapons().contains(wpn.getId());
+            buffer.drawStyledBox(cx, cy, cw, 15, found ? "DITEMUKAN" : "TERKUNCI",
+                found ? ColorPalette.HIGHLIGHT : ColorPalette.STONE_DARK, renderMode);
+            weaponMedal(buffer, cx + (cw - 20) / 2, cy + 1, wpn.getId(), found);
+            String name = clip(found ? wpn.getName() : "???", cw - 2);
+            buffer.drawText(cx + Math.max(1, (cw - name.length()) / 2), cy + 10, name,
+                found ? ColorPalette.HIGHLIGHT : ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+            if (found) {
+                buffer.drawText(cx + 2, cy + 11, clip("ATK +" + wpn.getAttackBonus() + "  Crit "
+                    + Math.round(wpn.getCritBonus() * 100) + "%", cw - 4), ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+                buffer.drawText(cx + 2, cy + 12, clip("Elemen " + (Element.of(null, wpn.getId()) == Element.NEUTRAL ? "NETRAL" : Element.of(null, wpn.getId()).label), cw - 4),
+                    ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            } else {
+                buffer.drawText(cx + 2, cy + 11, clip("Belum ditemukan", cw - 4), ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            }
+        }
+
+        // Batang gulir di tepi kanan, lalu tombol naik/turun di baris bawah.
+        int track = 31;
+        int thumb = Math.max(3, track * 2 / Math.max(2, totalRows));
+        int thumbY = maxScroll == 0 ? 0 : (track - thumb) * codexPage / maxScroll;
+        for (int r = 0; r < track; r++) {
+            boolean on = r >= thumbY && r < thumbY + thumb;
+            buffer.setCell(x + w - 1, y + r, on ? '\u2588' : '\u2502',
+                on ? ColorPalette.HIGHLIGHT : ColorPalette.STONE_DARK, ColorPalette.BG_DEFAULT);
+        }
+        int by = y + rows - 1;
+        button(buffer, x, by, 16, 1, "\u25B2 NAIK", ColorPalette.BORDER, InputAction.UP);
+        button(buffer, x + 18, by, 16, 1, "\u25BC TURUN", ColorPalette.BORDER, InputAction.DOWN);
+        buffer.drawText(x + 36, by, String.format("Baris %d-%d dari %d  (Atas/Bawah atau roda mouse)",
+                codexPage + 1, Math.min(totalRows, codexPage + 2), totalRows),
+            ColorPalette.HIGHLIGHT, ColorPalette.BG_DEFAULT);
+    }
+
+    private void weaponMedal(ScreenBuffer buffer, int col, int row, String weaponId, boolean unlocked) {
+        PixelCanvas c = medalBase();
+        Sprite icon = HeroLook.weaponIcon(weaponId);
+        PixelArt.sprite(c, icon, (20 - icon.getWidth()) / 2, (20 - icon.getHeight()) / 2, 1, -1, 0.0);
+        if (!unlocked) dim(c);
+        c.flush(buffer, col, row);
+    }
+
+    /** Pita dan cincin lencana, dipakai bersama oleh Pencapaian dan Senjata. */
+    private static PixelCanvas medalBase() {
+        PixelCanvas c = new PixelCanvas(20, 9);
+        c.clear(0x1C1630);
+        c.rect(4, 0, 4, 5, 0xB0303A);
+        c.rect(12, 0, 4, 5, 0x3050B0);
+        for (int y = 2; y < 18; y++) {
+            for (int x = 2; x < 18; x++) {
+                double d = Math.hypot(x - 9.5, y - 9.5);
+                if (d <= 8) c.set(x, y, d > 6.3 ? (y < 10 ? 0xFFE08A : 0xB07A28) : 0x5A2E4E);
+            }
+        }
+        return c;
     }
 
     private void renderCodexPets(ScreenBuffer buffer, int x, int y, int w, int rows) {
@@ -1859,6 +1986,26 @@ public final class GameEngine {
     }
 
     private void renderCodexBosses(ScreenBuffer buffer, int x, int y, int w, int rows) {
+        if (renderMode != RenderMode.PLAIN_ASCII && w >= 130 && rows >= 27) {
+            int i = 0;
+            for (Codex.BossEntry boss : Codex.bossCatalog()) {
+                int cx = x + (i % 3) * 44;
+                int cy = y + (i / 3) * 14;
+                int kills = codex.getBossDefeatCount(boss.id());
+                buffer.drawStyledBox(cx, cy, 42, 13, kills > 0 ? "DIKALAHKAN " + kills + "x" : "TERKUNCI",
+                    kills > 0 ? ColorPalette.HIGHLIGHT : ColorPalette.STONE_DARK, renderMode);
+                PixelCanvas c = new PixelCanvas(22, 9);
+                c.clear(0x1C1630);
+                PixelArt.sprite(c, com.adaptiverpg.renderer.BossArt.sprite(i), 1, 1, 1, -1, 0.0);
+                if (kills == 0) dim(c);
+                c.flush(buffer, cx + 10, cy + 1);
+                buffer.drawText(cx + 2, cy + 10, clip(boss.name(), 38), ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+                buffer.drawText(cx + 2, cy + 11, clip(kills > 0 ? boss.note() : boss.biome() + " - kalahkan untuk buka", 38),
+                    ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+                i++;
+            }
+            return;
+        }
         int row = y;
         for (Codex.BossEntry boss : Codex.bossCatalog()) {
             if (row + 1 >= y + rows) break;
@@ -1879,6 +2026,32 @@ public final class GameEngine {
 
     private void renderCodexAchievements(ScreenBuffer buffer, int x, int y, int w, int rows) {
         Achievement[] all = Achievement.values();
+        if (renderMode != RenderMode.PLAIN_ASCII && w >= 120 && rows >= 30) {
+            int cw = Math.min(28, (w - 8) / 5);
+            for (Achievement ach : all) {
+                int i = ach.ordinal();
+                int cx = x + (i % 5) * (cw + 2);
+                int cy = y + (i / 5) * 16;
+                boolean unlocked = codex.getUnlockedAchievements().contains(ach);
+                buffer.drawStyledBox(cx, cy, cw, 15, unlocked ? "TERBUKA" : "TERKUNCI",
+                    unlocked ? ColorPalette.HIGHLIGHT : ColorPalette.STONE_DARK, renderMode);
+                medal(buffer, cx + (cw - 20) / 2, cy + 1, i, unlocked);
+                buffer.drawText(cx + Math.max(1, (cw - ach.getTitle().length()) / 2), cy + 10, clip(ach.getTitle(), cw - 2),
+                    unlocked ? ColorPalette.HIGHLIGHT : ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+                int line = 0;
+                StringBuilder text = new StringBuilder();
+                for (String word : ach.getDescription().split(" ")) {
+                    if (text.length() > 0 && text.length() + word.length() + 1 > cw - 4) {
+                        if (line < 3) buffer.drawText(cx + 2, cy + 11 + line++, text.toString(), ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+                        text.setLength(0);
+                    }
+                    if (text.length() > 0) text.append(' ');
+                    text.append(word);
+                }
+                if (line < 3) buffer.drawText(cx + 2, cy + 11 + line, clip(text.toString(), cw - 4), ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            }
+            return;
+        }
         int row = y;
         for (Achievement ach : all) {
             if (row >= y + rows) break;
@@ -1893,6 +2066,77 @@ public final class GameEngine {
         }
     }
 
+    /** Rapor ringkas: sedikit tulisan, bar tanpa angka. Rinciannya ada di tombol [D]. */
+    private void renderTelemetrySummary(ScreenBuffer buffer) {
+        int w = buffer.getWidth();
+        int h = buffer.getHeight();
+        buffer.fillRect(0, 0, w, h, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        buffer.drawStyledBox(0, 0, w, h, "RAPOR", ColorPalette.HIGHLIGHT, renderMode);
+
+        int barW = Math.min(30, w - 20);
+        int x = Math.max(2, (w - barW - 11) / 2);
+        int y = Math.max(2, (h - 18) / 2);
+
+        String level = "AYO BERTARUNG!";
+        if (telemetry.getCompletedEncounterCount() > 0) {
+            PlayerSkillModel model = bayesianEstimator.getCurrentModel();
+            double beginner = model.probabilityOf(SkillLevel.BEGINNER);
+            double middle = model.probabilityOf(SkillLevel.INTERMEDIATE);
+            double advanced = model.probabilityOf(SkillLevel.ADVANCED);
+            String star = renderMode == RenderMode.PLAIN_ASCII ? "*" : "\u2605";
+            if (advanced >= middle && advanced >= beginner) {
+                level = star.repeat(3) + "  MAHIR";
+            } else if (middle >= beginner) {
+                level = star.repeat(2) + "  MENENGAH";
+            } else {
+                level = star + "  PEMULA";
+            }
+        }
+        drawCentered(buffer, y, level, ColorPalette.HIGHLIGHT);
+
+        drawSummaryBar(buffer, x, y + 3, barW, "Tangkis", telemetry.getOverallParryAccuracy(), ColorPalette.SUCCESS);
+        drawSummaryBar(buffer, x, y + 5, barW, "Slider", telemetry.getOverallSliderAccuracy(), ColorPalette.SUCCESS);
+
+        java.util.Map<CombatActionType, Integer> counts = telemetry.getAggregatedActionCounts();
+        int total = counts.values().stream().mapToInt(Integer::intValue).sum();
+        CombatActionType[] order = {CombatActionType.ATTACK, CombatActionType.ABILITY, CombatActionType.DEFEND, CombatActionType.ITEM};
+        String[] names = {"Serang", "Jurus", "Bertahan", "Ramuan"};
+        int favorite = 0;
+        for (int i = 0; i < order.length; i++) {
+            int c = counts.getOrDefault(order[i], 0);
+            if (c > counts.getOrDefault(order[favorite], 0)) {
+                favorite = i;
+            }
+            drawSummaryBar(buffer, x, y + 8 + i, barW, names[i],
+                total == 0 ? Double.NaN : (double) c / total, ColorPalette.BORDER);
+        }
+
+        // Peringatan hanya muncul bila satu aksi dipakai minimal separuh waktu.
+        if (total >= 4 && counts.getOrDefault(order[favorite], 0) * 2 >= total) {
+            String arrow = renderMode == RenderMode.PLAIN_ASCII ? ">> " : "\u279C ";
+            drawCentered(buffer, y + 13, "! Musuh hafal " + names[favorite] + "-mu !", ColorPalette.DANGER);
+            drawCentered(buffer, y + 14, arrow + (favorite == 0 ? "Pakai JURUS" : "Pakai SERANG"), ColorPalette.SUCCESS);
+        }
+
+        int by = Math.min(h - 2, y + 17);
+        button(buffer, w / 2 - 18, by, 16, 1, "DETAIL [D]", ColorPalette.BORDER, InputAction.RIGHT);
+        button(buffer, w / 2 + 2, by, 16, 1, "TUTUP [T]", ColorPalette.DANGER, InputAction.CANCEL);
+    }
+
+    private void drawCentered(ScreenBuffer buffer, int y, String text, TextColor color) {
+        buffer.drawText(Math.max(1, (buffer.getWidth() - text.length()) / 2), y, text, color, ColorPalette.BG_DEFAULT);
+    }
+
+    private void drawSummaryBar(ScreenBuffer buffer, int x, int y, int barW, String label, double ratio, TextColor color) {
+        buffer.drawText(x, y, label, ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
+        int percent = Double.isNaN(ratio) ? 0 : (int) Math.round(ratio * 100);
+        if (Double.isNaN(ratio)) {
+            buffer.drawText(x + 11, y, "-", ColorPalette.MUTED, ColorPalette.BG_DEFAULT);
+            return;
+        }
+        buffer.drawBar(x + 11, y, barW, percent, 100, color, renderMode);
+    }
+
     /**
      * Dasbor Telemetri & Analitik Bayesian (in-game / pasca-lari) dalam Bahasa Indonesia.
      * Menampilkan kurva skill Bayesian, akurasi parry & slider, pola aksi favorit, serta alasan keputusan AI musuh.
@@ -1903,6 +2147,7 @@ public final class GameEngine {
         buffer.fillRect(0, 0, w, h, ' ', ColorPalette.FG_DEFAULT, ColorPalette.BG_DEFAULT);
         buffer.drawStyledBox(0, 0, w, h, "DASBOR TELEMETRI & ANALITIK BAYESIAN", ColorPalette.HIGHLIGHT, renderMode);
         button(buffer, Math.max(2, w - 20), 1, 18, 1, "TUTUP [T/Esc]", ColorPalette.DANGER, InputAction.CANCEL);
+        button(buffer, Math.max(2, w - 39), 1, 17, 1, "RINGKAS [D]", ColorPalette.HIGHLIGHT, InputAction.RIGHT);
 
         PlayerSkillModel model = bayesianEstimator.getCurrentModel();
         DifficultyProfile profile = difficultyController.getCurrentProfile();
@@ -1914,7 +2159,7 @@ public final class GameEngine {
             Math.round(model.getConfidence() * 100),
             telemetry.getCompletedEncounterCount(),
             telemetry.getVictoryCount(),
-            directorPlan.mode().getDisplayName()), Math.max(20, w - 25)),
+            directorPlan.mode().getDisplayName()), Math.max(20, w - 44)),
             ColorPalette.BORDER, ColorPalette.BG_DEFAULT);
 
         boolean wide = w >= 108 && h >= 30;

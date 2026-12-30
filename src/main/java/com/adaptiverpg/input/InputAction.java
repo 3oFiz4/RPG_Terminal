@@ -29,6 +29,8 @@ public enum InputAction {
     TOGGLE_DIFFICULTY_MODE,
     TOGGLE_SOUND,
     TIMED_ACTION,
+    SCROLL_UP,
+    SCROLL_DOWN,
     SAVE_GAME,
     QUIT,
     NONE

@@ -219,17 +219,17 @@ public final class ScreenBuffer {
             return;
         }
         for (int bx = x; bx < x + boxWidth; bx++) {
-            setCell(bx, y, '\u2550', borderColor, ColorPalette.BG_DEFAULT);
-            setCell(bx, y + boxHeight - 1, '\u2550', borderColor, ColorPalette.BG_DEFAULT);
+            setCell(bx, y, '\u2501', borderColor, ColorPalette.BG_DEFAULT);
+            setCell(bx, y + boxHeight - 1, '\u2501', borderColor, ColorPalette.BG_DEFAULT);
         }
         for (int by = y; by < y + boxHeight; by++) {
-            setCell(x, by, '\u2551', borderColor, ColorPalette.BG_DEFAULT);
-            setCell(x + boxWidth - 1, by, '\u2551', borderColor, ColorPalette.BG_DEFAULT);
+            setCell(x, by, '\u2503', borderColor, ColorPalette.BG_DEFAULT);
+            setCell(x + boxWidth - 1, by, '\u2503', borderColor, ColorPalette.BG_DEFAULT);
         }
-        setCell(x, y, '\u2554', borderColor, ColorPalette.BG_DEFAULT);
-        setCell(x + boxWidth - 1, y, '\u2557', borderColor, ColorPalette.BG_DEFAULT);
-        setCell(x, y + boxHeight - 1, '\u255A', borderColor, ColorPalette.BG_DEFAULT);
-        setCell(x + boxWidth - 1, y + boxHeight - 1, '\u255D', borderColor, ColorPalette.BG_DEFAULT);
+        setCell(x, y, '\u25C6', borderColor, ColorPalette.BG_DEFAULT);
+        setCell(x + boxWidth - 1, y, '\u25C6', borderColor, ColorPalette.BG_DEFAULT);
+        setCell(x, y + boxHeight - 1, '\u25C6', borderColor, ColorPalette.BG_DEFAULT);
+        setCell(x + boxWidth - 1, y + boxHeight - 1, '\u25C6', borderColor, ColorPalette.BG_DEFAULT);
 
         if (title != null && !title.isEmpty() && boxWidth > 4) {
             String clipped = title.length() > boxWidth - 4 ? title.substring(0, boxWidth - 4) : title;

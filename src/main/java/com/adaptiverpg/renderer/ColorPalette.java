@@ -13,16 +13,16 @@ import java.util.Objects;
  */
 public final class ColorPalette {
 
-    public static final TextColor BG_DEFAULT = TextColor.ANSI.BLACK;
-    public static final TextColor FG_DEFAULT = TextColor.ANSI.WHITE;
-    public static final TextColor BORDER = TextColor.ANSI.CYAN;
-    public static final TextColor HIGHLIGHT = TextColor.ANSI.YELLOW_BRIGHT;
+    public static final TextColor BG_DEFAULT = new TextColor.RGB(24, 19, 33);
+    public static final TextColor FG_DEFAULT = new TextColor.RGB(232, 222, 200);
+    public static final TextColor BORDER = new TextColor.RGB(158, 112, 64);
+    public static final TextColor HIGHLIGHT = new TextColor.RGB(250, 210, 105);
     public static final TextColor HP_HIGH = TextColor.ANSI.GREEN_BRIGHT;
     public static final TextColor HP_MID = TextColor.ANSI.YELLOW_BRIGHT;
     public static final TextColor HP_LOW = TextColor.ANSI.RED_BRIGHT;
     public static final TextColor MP_BAR = TextColor.ANSI.BLUE_BRIGHT;
-    public static final TextColor BAR_EMPTY = TextColor.ANSI.BLACK_BRIGHT;
-    public static final TextColor MUTED = TextColor.ANSI.WHITE;
+    public static final TextColor BAR_EMPTY = new TextColor.RGB(58, 49, 66);
+    public static final TextColor MUTED = new TextColor.RGB(184, 170, 148);
     public static final TextColor DANGER = TextColor.ANSI.RED_BRIGHT;
     public static final TextColor SUCCESS = TextColor.ANSI.GREEN_BRIGHT;
     public static final TextColor GRASS_DARK = TextColor.ANSI.GREEN;

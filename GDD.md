@@ -116,8 +116,8 @@
 >
 > - **Interactive Combat Engine:** Turn selection, Multi-Stage Strike Sliders, Reactive Parry Slider, Elemental Weaknesses (`1.5x` / `0.7x`), and 5 Status Effects (*Burn, Freeze, Poison, Shock, Void*).
 > - **Equipment, Shop, and Pet Gacha (`[P]`):** 32+ weapons (including Nusantara-inspired gear like *Keris Sakti*, *Kujang Pusaka*, and *Gada Rujakpolo*), 4 armor tiers, 6 potion types, and 6 hatchable Pets (*Ice Dragon, Fire Dragon, Phoenix, Thunder Tiger, Shadow Wolf, Demon Cobra*).
-> - **In-Game Telemetry Dashboard (`[T]`):** Shows your Bayesian skill curve over time, posterior distribution, parry and timing accuracy, and logs explaining why the AI picked specific counters.
-> - **Bestiary, Codex, and Achievements (`[C]`):** Tracks discovered weapons, hatched pets, defeated bosses, and 10 persistent achievements.
+> - **In-Game Telemetry Dashboard (`[T]`):** Opens a concise visual summary report (*Rapor*) showing your star-rated skill tier, parry/slider accuracy bars, action distribution, and repetition warnings; press `[D]` to toggle the full detailed Bayesian dashboard (skill curve over time, posterior distribution, and AI counter logs).
+> - **Bestiary, Codex, and Achievements (`[C]`):** Tracks discovered weapons, hatched pets, defeated bosses, and 10 persistent achievements. In wide graphic mode, weapons and achievements render as scrollable 5-column cards with pixel-art weapon medals and 10 custom 8x8 achievement emblems (dimmed while locked).
 > - **Save/Load and Audio Controls:** Persistent run and codex saves, plus procedural 8-bit chiptune BGM and SFX (`[N]` to mute).
 
 2. How do Multi-Phase Adaptive Bosses work?
@@ -174,7 +174,7 @@
 
 1. How does the game achieve rich visuals inside a terminal?
 
-> It renders onto a 148x42 grid using **JetBrainsMono Nerd Font Mono (NFM Thin)** so RPG icons and Powerline shapes fit cleanly into 1-cell widths. For compatibility across different terminals, you can switch between 3 rendering modes with CLI flags:
+> It renders onto a 148x42 grid using **JetBrainsMono Nerd Font Mono (NFM Thin)** so RPG icons and Powerline shapes fit cleanly into 1-cell widths. The UI uses a warm dark-medieval RGB palette (deep plum background, parchment text, bronze/gold borders), heavy-line boxes with diamond corners (`━`, `┃`, `◆`), and stone-slab tinted action buttons. Dynamic hero rendering (`HeroLook`) updates the hero's sprite across 15 weapon styles with elemental blade colors and 3 visual armor tiers (adding pauldrons, a helmet plume, and a combat aura glow at higher tiers). For compatibility across different terminals, you can switch between 3 rendering modes with CLI flags:
 >
 > - `COLORED_BLOCKS` (default): 2 terminal columns per visual pixel for near-square pixel art.
 > - `HALF_BLOCKS` (`--half-block`): Uses Unicode `▀` (`\u2580`) to pack 2 vertical pixel rows into 1 terminal row.
@@ -186,6 +186,6 @@
 
 3. Are there alternate modes or accessibility options?
 
-> - **Controls:** Full keyboard support (`WASD`, arrow keys, hotkeys) plus clickable mouse UI buttons.
+> - **Controls:** Full keyboard support (`WASD`, arrow keys, hotkeys) plus clickable mouse UI buttons and mouse-wheel scrolling in the Codex.
 > - **Difficulty overrides:** If you want a fixed benchmark instead of adaptive scaling, lock the difficulty with CLI flags like `--fixed-extreme` or `--fixed-apollyon`.
 > - **Bonus Arcade mode (*Reruntuhan Bara*):** A separate top-down Swing action mini-game (`gradle arcade`) with 4 biomes, 6 weapons, merchants, and guardian bosses for shorter sessions.

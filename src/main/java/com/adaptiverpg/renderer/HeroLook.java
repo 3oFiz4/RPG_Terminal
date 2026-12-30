@@ -87,6 +87,33 @@ public final class HeroLook {
         };
     }
 
+    /** Gambar senjata saja (tanpa hero), dipangkas pas, untuk lencana Kodeks. */
+    public static Sprite weaponIcon(String weaponId) {
+        String[] weapon = art(styleOf(weaponId));
+        int top = weapon.length, bottom = 0, left = WIDTH, right = 0;
+        for (int y = 0; y < weapon.length; y++) {
+            for (int x = 0; x < weapon[y].length(); x++) {
+                if (weapon[y].charAt(x) != ' ') {
+                    top = Math.min(top, y);
+                    bottom = Math.max(bottom, y);
+                    left = Math.min(left, x);
+                    right = Math.max(right, x);
+                }
+            }
+        }
+        char[] blade = blade(weaponId);
+        String[] rows = new String[bottom - top + 1];
+        for (int y = top; y <= bottom; y++) {
+            StringBuilder row = new StringBuilder();
+            for (int x = left; x <= right; x++) {
+                char s = x < weapon[y].length() ? weapon[y].charAt(x) : ' ';
+                row.append(s == '1' ? blade[0] : s == '2' ? blade[1] : s);
+            }
+            rows[y - top] = row.toString();
+        }
+        return new Sprite("weapon_icon", rows, ColorPalette.defaultSpritePalette(), ' ');
+    }
+
     public static Sprite build(Sprite base, String weaponId, String armorId) {
         int level = armorLevel(armorId);
         int h = base.getHeight();
